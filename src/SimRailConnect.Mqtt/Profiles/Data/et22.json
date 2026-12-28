@@ -5,11 +5,6 @@
   "designations": ["ET22"],
   "topicPrefixes": ["physics_input_et22/", "physics_output_et22/"],
   "readings": {
-    "speed": {
-      "$comment": "km/h, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311): the same as trainset/speed.",
-      "topic": "physics_output_et22/velocity",
-      "scale": 1
-    },
     "odometer": {
       "$comment": "metres, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311).",
       "topic": "physics_output_et22/odometer",

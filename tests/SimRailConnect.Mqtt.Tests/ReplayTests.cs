@@ -142,7 +142,7 @@ public class ReplayTests
         Assert.True(s.IsProfileKnown);
         Assert.Equal("impuls", s.ProfileId);
         Assert.Equal(ConnectionState.Ready, s.Connection);
-        Assert.Equal(LastNumber(msgs, ImpulsVelocity), s.SpeedKmh?.Value);
+        Assert.Equal(LastNumber(msgs, TrainSpeed), s.SpeedKmh?.Value);
         Assert.Equal(DistanceSource.Odometer, s.DistanceSource);
         Assert.NotNull(s.NextSignal);
         Assert.NotNull(s.MassKg);
@@ -161,7 +161,7 @@ public class ReplayTests
         Assert.Equal("36wed", s.VehicleDesignation);
         Assert.True(s.IsProfileKnown);
         Assert.Equal("impuls", s.ProfileId);
-        var expected = LastNumber(msgs, ImpulsVelocity);
+        var expected = LastNumber(msgs, TrainSpeed);
         Assert.NotNull(expected);
         Assert.Equal(expected, s.SpeedKmh?.Value);
         Assert.NotNull(s.BrakeCylinderBar);

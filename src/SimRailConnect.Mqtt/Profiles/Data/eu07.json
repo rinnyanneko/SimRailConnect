@@ -5,11 +5,6 @@
   "designations": ["EU07", "EP07", "EP08"],
   "topicPrefixes": ["physics_input_eu07/", "physics_output_eu07/"],
   "readings": {
-    "speed": {
-      "$comment": "km/h, measured 2026-12-28 (single player, EU07-096, rec-20261228-115311): the same as trainset/speed.",
-      "topic": "physics_output_eu07/velocity",
-      "scale": 1
-    },
     "odometer": {
       "$comment": "metres, measured 2026-12-28 (single player, EU07-096, rec-20261228-115311).",
       "topic": "physics_output_eu07/odometer",

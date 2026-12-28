@@ -1,15 +1,10 @@
 {
   "$schema": "../profile.schema.json",
-  "$comment": "EN57 and EN71 (\"Kibel\"). Designation EN57-009 measured 2026-12-28 (single player, EN57-009, rec-20261228-115311), EN71-004 (same recording) the same day, which behaved the same. The electro-pneumatic (EP) brake has to be switched on, as it is in a ready-to-drive train.",
+  "$comment": "EN57 and EN71 (\"Kibel\"). Designation EN57-009 measured 2026-12-28 (single player, EN57-009, rec-20261228-115311), EN71-004 (same recording) the same day, which behaved the same. Its own topics velocity and odometer are declared but stayed at 0 while the train ran, so there is no odometer here. The electro-pneumatic (EP) brake has to be switched on, as it is in a ready-to-drive train.",
   "id": "en57",
   "designations": ["EN57", "EN71"],
   "topicPrefixes": ["physics_input_en57/", "physics_output_en57/"],
   "readings": {
-    "speed": {
-      "$comment": "km/h. The own topic physics_output_en57/velocity is declared but was pushed only once, as 0, and stayed there while the train ran (measured 2026-12-28 (single player, EN57-009, rec-20261228-115311)); odometer likewise, so there is no odometer here.",
-      "topic": "trainset/speed",
-      "scale": 1
-    },
     "brakeCylinder": {
       "$comment": "bar, measured 2026-12-28 (single player, EN57-009, rec-20261228-115311): 0 released to 2.49 at full service and emergency.",
       "topic": "physics_output_en57/brake_cylinder1_pressure",

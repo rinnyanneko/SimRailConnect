@@ -5,10 +5,6 @@
   "designations": ["163"],
   "topicPrefixes": ["physics_input_163/", "physics_output_163/"],
   "readings": {
-    "speed": {
-      "$comment": "measured 2026-12-28 (single player, 163_021-9, rec-20261228-104401): km/h, float, pushed about 10 times a second while moving. Integrated over 611 m it was 0.0 to 0.4 m off the signal distance; the cab gauge physics_output_163/speedometer (integer, pushed only when it changes) was up to 5.6 m off in 90 m and unknown at constant speed.",
-      "topic": "trainset/speed", "scale": 1
-    },
     "brakeCylinder": {
       "$comment": "measured 2026-12-12, simrail-mqtt-20261212-165017 / -183901: bar.",
       "topic": "physics_output_163/brakecyl_pressure", "scale": 1

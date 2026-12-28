@@ -5,11 +5,6 @@
   "designations": ["EN76", "EN96"],
   "topicPrefixes": ["physics_input_elf_34we/", "physics_output_elf_34we/"],
   "readings": {
-    "speed": {
-      "$comment": "km/h, measured 2026-12-28 (single player, EN76-006, rec-20261228-103502): equal to trainset/speed, and 3.25 km/h while the signal came about 0.9 m closer per second.",
-      "topic": "physics_output_elf_34we/velocity",
-      "scale": 1
-    },
     "odometer": {
       "$comment": "metres as in the EN76 recording of 2026-12-12 (same field name).",
       "topic": "physics_output_elf_34we/odometer",

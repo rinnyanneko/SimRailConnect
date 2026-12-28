@@ -1,15 +1,10 @@
 {
   "$schema": "../profile.schema.json",
-  "$comment": "ED250 Pendolino. Designation 'ED250-018' and topic prefixes measured 2026-12-28 (single player, ED250-018, simrail-mqtt-20261228-101033). The game declares no odometer topic for it.",
+  "$comment": "ED250 Pendolino. Designation 'ED250-018' and topic prefixes measured 2026-12-28 (single player, ED250-018, simrail-mqtt-20261228-101033). The game declares no odometer topic for it. Driven through the library up to 24 km/h with service brake, emergency brake while moving and recovery (ED250-001, rec-20261228-133247). ETCS has to be started by the driver, otherwise its roll-away protection brakes.",
   "id": "ed250",
   "designations": ["ED250"],
   "topicPrefixes": ["physics_input_ed250/", "physics_output_ed250/"],
   "readings": {
-    "speed": {
-      "$comment": "km/h as in the EN76 and 36WEd recordings of 2026-12-12 (same field name); not measured on this vehicle. Declared by the game (build of 2026-12-24).",
-      "topic": "physics_output_ed250/velocity",
-      "scale": 1
-    },
     "brakeCylinder": {
       "$comment": "measured 2026-12-28 (single player, ED250-018, simrail-mqtt-20261228-101033): bar, 0 released to 3.24 at full service and emergency.",
       "topic": "physics_output_ed250/brake_cylinder1_pressure",
@@ -39,7 +34,7 @@
   },
   "commands": {
     "tractionInterlock": {
-      "$comment": "user, 2026-12-12: like the 36WEd, traction applied before the brakes are released locks traction until drive_handle is back at 0. So traction waits at 0 until the brake cylinder is empty. 0.1 bar and 500 ms are taken over from the 36WEd, not measured here.",
+      "$comment": "user, 2026-12-12: like the 36WEd, traction applied before the brakes are released locks traction until drive_handle is back at 0. So traction waits at 0 until the brake cylinder is empty. 0.1 bar and 500 ms are taken over from the 36WEd, their limits are not measured; the departure works with them, from standstill and while rolling (ED250-001, rec-20261228-133247).",
       "feedback": "physics_output_ed250/brake_cylinder1_pressure",
       "releasedAtOrBelow": 0.1,
       "releaseValue": 0,

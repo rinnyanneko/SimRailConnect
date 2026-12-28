@@ -157,7 +157,7 @@ public class BundledProfileTests
     {
         var p = Effective("36WEd");
         Assert.Equal("impuls", p.Id);
-        Assert.Equal("physics_output_impuls/velocity", p.Readings[ReadingKeys.Speed].Topic);
+        Assert.Equal("trainset/speed", p.Readings[ReadingKeys.Speed].Topic);
         Assert.Equal(1, p.Readings[ReadingKeys.Speed].Scale);
         Assert.Equal("physics_output_impuls/odometer", p.Readings[ReadingKeys.Odometer].Topic);
         Assert.Equal("physics_output_impuls/brakecyl_pressure", p.Readings[ReadingKeys.BrakeCylinder].Topic);
@@ -201,6 +201,15 @@ public class BundledProfileTests
         Assert.Equal("physics_output_impuls/direction_neutral", p.Readings[ReadingKeys.DirectionNeutral].Topic);
         Assert.Equal("physics_output_impuls/direction_backward", p.Readings[ReadingKeys.DirectionReverse].Topic);
         Assert.Null(p.Commands.Doors); // the lamps react, but whether the doors open was not seen
+    }
+
+    // Measured 2026-12-28: physics_output_*/velocity has the same value, but no current value in the catalog (unknown after
+    // connecting to a standing train) and it is negative while the train rolls back. trainset/speed is the same for every vehicle.
+    [Fact]
+    public void Bundled_EveryVehicleReadsTheSpeedFromTrainset()
+    {
+        foreach (var v in ProfileLoader.LoadVehicles(null))
+            Assert.True(Effective(v.Designations[0]).Readings[ReadingKeys.Speed].Topic == "trainset/speed", v.Id);
     }
 
     // Measured 2026-12-28 (163): a lever, so the "released" value is the pressed one and it stays where it is put.

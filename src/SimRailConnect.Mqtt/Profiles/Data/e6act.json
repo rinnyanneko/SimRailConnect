@@ -5,11 +5,6 @@
   "designations": ["E6ACTa", "E6ACTadb", "E6ACT", "ET25"],
   "topicPrefixes": ["physics_input_e6act/", "physics_output_e6act/"],
   "readings": {
-    "speed": {
-      "$comment": "km/h, measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703): equal to trainset/speed.",
-      "topic": "physics_output_e6act/velocity",
-      "scale": 1
-    },
     "odometer": {
       "$comment": "metres as in the EN76 and 36WEd recordings of 2026-12-12 (same field name); not measured on this vehicle.",
       "topic": "physics_output_e6act/odometer",

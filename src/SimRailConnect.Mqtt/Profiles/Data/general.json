@@ -4,7 +4,10 @@
   "designations": [],
   "topicPrefixes": [],
   "readings": {
-    "speed": { "topic": "trainset/speed", "scale": 1 },
+    "speed": {
+      "$comment": "km/h, float, always positive, pushed about 10 times a second while moving, and the only speed with a current value in the catalog (known at once after connecting to a running session). Measured 2026-12-28 in single player: on the 163 integrated over 611 m it was 0.0 to 0.4 m off the signal distance, on the 36WEd 671.5 m against 671.0 m of the odometer. physics_output_*/velocity is the same within 0.3 km/h on the 36WEd, Elf, Dragon 2, Traxx and ET22 (mostly within 0.1); on the EU07 and EP08 it is negative while rolling back, on the EN57 it stays at 0. The cab gauge of the 163 is an integer and was up to 5.6 m off in 90 m.",
+      "topic": "trainset/speed", "scale": 1
+    },
     "nextSignalDistance": { "topic": "trainset/next_signal_distance", "scale": 1 },
     "nextSignalSpeed": { "topic": "trainset/next_signal_speed", "scale": 1 },
     "nextSignalNextSpeed": { "topic": "trainset/next_signal_next_speed", "scale": 1 },
