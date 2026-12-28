@@ -176,7 +176,7 @@ public override void _Process(double delta)
 
 | 車型 | 車型表 | 牽引 | 常用制動 | 方向 | EB 解除 | 實測的車 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Impuls 36WEd、EN98A（36WEa、37WEa） | `impuls` | 主控制器，連續 | 主控制器的電制 | 有 | 按住解鎖按鈕，約 3–6 秒 | 36wed-001、EN98A-006 |
+| Impuls 36WEd、EN98A（36WEa、37WEa） | `impuls` | 主控制器，連續 | 主控制器的電制 | 有 | 按住解鎖按鈕，約 3–6 秒 | 36wed-001、EN98A-004、EN98A-006 |
 | CD163 | `163` | 車上調速器（`SetSpeedTargetAsync`） | 制動閥，看制動缸調節 | 有 | 約 4 秒 | 163_021-9 |
 | ED250 Pendolino | `ed250` | 連續 | 制動手柄，連續 | | 約 18 秒 | ED250-001、ED250-018 |
 | Dragon 2：E6ACTa、E6ACTadb、ET25 | `e6act` | 連續 | 制動閥，看制動管調節 | | 約 5 秒 | E6ACTa-014、E6ACTadb-027、ET25-002 |
@@ -188,7 +188,7 @@ public override void _Process(double delta)
 | Ty2 | `ty2` | 汽門，連續 | **不支援** | | 固定等 10 秒 | Ty2-70 |
 | 其他 | `general` | | | | | |
 
-- 括號裡的車型共用同一份車型表，**沒有實測**：36WEa 和 36WEd 是同款車的不同版本，37WEa 是遊戲列車清單上的名稱，但目前沒有這兩種編號的車可以載入。
+- 括號裡的名稱共用同一份車型表：37WEa 是 EN98A 在遊戲列車清單上的型號；36WEa 和 36WEd 是同款車的不同版本，**沒有實測**，因為目前沒有這個編號的車可以載入。
 - **BR285 回報的車型名稱是 `E186`**（遊戲的行為），所以 `VehicleDesignation` 分不出它和 E186；兩者用同一份車型表，控制方式相同。
 - 每份車型表都至少用一台車，在單機的 Żmigród 測試環線上經由這個庫測過起步、制動、EB、解除和 EB 後再起步（2026-12-28）。細節見 [`docs/manual-test-checklist.md`](docs/manual-test-checklist.md)，每個值的來源寫在 JSON 的 `"$comment"` 裡。
 - 「其他」是未知車型：只套用 `general.json`（速度、號誌、時間、列車參數等），其餘欄位回報 `null`，控制指令回傳 `Unsupported`，`IsProfileKnown = false`。Vectron 目前屬於這一類：遊戲有宣告它的 topic，但沒有列車可以測。
