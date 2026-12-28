@@ -48,6 +48,8 @@ internal sealed class ControlArbiter
 
     private InterlockPhase interlockPhase;
     private DateTimeOffset unlockSince;
+    // When tractionInterlock.brakingWhile last held; followed on every tick, so also while no traction is demanded.
+    private DateTimeOffset? lastBraking;
 
     private sealed class ReleaseTrack(double target, double reference, DateTimeOffset since)
     {
@@ -366,6 +368,7 @@ internal sealed class ControlArbiter
     {
         lock (gate)
         {
+            TrackBrakingLocked(time.GetUtcNow());
             if (emergency != EmergencyBrakeState.Off) return [];
             if (!engaged) return autoRelease ? ComputeAutoRelease() : [];
 
@@ -441,9 +444,14 @@ internal sealed class ControlArbiter
     private bool ParkingBrakeAppliedLocked() =>
         profile.Readings.TryGetValue(ReadingKeys.ParkingBrakeActive, out var map) && read(map.Topic) is >= 0.5f;
 
+    private void TrackBrakingLocked(DateTimeOffset now)
+    {
+        if (profile.Commands.TractionInterlock?.BrakingWhile is { } b && b.IsMet(read(b.Topic))) lastBraking = now;
+    }
+
     /// <summary>
     /// Advances the traction interlock sequence (Impuls departure): Releasing (write ReleaseValue) while the feedback is
-    /// above the threshold, then Unlocking (write UnlockValue for UnlockMs, skipped when that is 0), then Done (write the demand). Only runs
+    /// above the threshold or BrakingWhile holds (or held within BrakingReleaseMs), then Unlocking (write UnlockValue for UnlockMs, skipped when that is 0), then Done (write the demand). Only runs
     /// while engaged, EB Off, traction demand &gt; 0 and no brake demand; otherwise Idle. Unknown (or NaN) feedback never
     /// blocks: Done, after the unlock when the handle is known to be at ReleaseValue. Feedback rising above the threshold
     /// again restarts at Releasing, but not within ReapplyGraceMs from the start of the unlock: the unlock value may apply
@@ -459,11 +467,13 @@ internal sealed class ControlArbiter
         }
         var fb = read(ti.Feedback);
         var known = fb is { } f && !float.IsNaN(f);
+        // The electric brake: traction locks although the brake cylinder is empty, and for a while after it has faded.
+        var braking = lastBraking is { } last && (last == now || now - last < TimeSpan.FromMilliseconds(ti.BrakingReleaseMs));
         var handle = read(profile.Handles[profile.Commands.Traction[0].Handle].Topic);
         // Unknown feedback never blocks. It counts as released: a handle known to be at the release value (always so
         // mid-sequence) still goes through the unlock before the demand, any other one takes the demand at once.
         var atRelease = handle is { } at && Math.Abs(at - ti.ReleaseValue) <= FloatSlack;
-        if (!known && (interlockPhase == InterlockPhase.Done || (interlockPhase == InterlockPhase.Idle && !atRelease)))
+        if (!known && !braking && (interlockPhase == InterlockPhase.Done || (interlockPhase == InterlockPhase.Idle && !atRelease)))
         {
             interlockPhase = InterlockPhase.Done;
             return;
@@ -471,7 +481,7 @@ internal sealed class ControlArbiter
         // Compared in the topic's float precision, so a feedback of exactly the threshold counts as released.
         var inGrace = interlockPhase is InterlockPhase.Unlocking or InterlockPhase.Done && ti.ReapplyGraceMs > 0
             && now - unlockSince < TimeSpan.FromMilliseconds(ti.ReapplyGraceMs);
-        if (known && fb > (float)ti.ReleasedAtOrBelow && !inGrace)
+        if ((braking || (known && fb > (float)ti.ReleasedAtOrBelow)) && !inGrace)
         {
             interlockPhase = InterlockPhase.Releasing;
             return;

@@ -1775,6 +1775,101 @@ public class ControlArbiterTests
         Assert.Equal(5f, ValueOf(a.Compute(), TraxxHandle));
     }
 
+    private const string TraxxPower = "physics_output_traxx_e186/motor1_actual_power_pct";
+
+    // Measured 2026-12-28 (BR285-121, EU43-002): after braking at speed the motors go on braking for up to 17 s with an
+    // empty cylinder, and the vehicle holds its brakes for about 8 s more. Power demanded before that has ended stays off
+    // until the handle has been back in neutral (3).
+    [Fact]
+    public void BundledTraxx_WaitsInNeutralUntilTheElectricBrakeIsReleased()
+    {
+        var a = CreateBundled("E186-134");
+        a.Engage();
+        values[TraxxBrakeCyl] = 0f;
+        values[TraxxHandle] = 3f;
+        a.SetTraction(0.3);
+        for (var power = -0.21f; power < -0.002f; power += 0.0104f)
+        {
+            values[TraxxPower] = power;
+            Assert.Equal(3f, ValueOf(a.Compute(), TraxxHandle));
+            Ms(1000);
+        }
+        values[TraxxPower] = 0f;
+        for (var i = 0; i < 9; i++)
+        {
+            Assert.Equal(3f, ValueOf(a.Compute(), TraxxHandle));
+            Ms(1000);
+        }
+        Assert.Equal(6f, ValueOf(a.Compute(), TraxxHandle));
+        values[TraxxPower] = 0.15f;
+        Assert.Equal(6f, ValueOf(a.Compute(), TraxxHandle));
+    }
+
+    [Fact]
+    public void BundledTraxx_ElectricBrakeReleasedWhileCoasting_PowerAtOnce()
+    {
+        var a = CreateBundled("E186-134");
+        a.Engage();
+        values[TraxxBrakeCyl] = 0f;
+        values[TraxxHandle] = 3f;
+        values[TraxxPower] = -0.1f;
+        a.Compute();
+        values[TraxxPower] = 0f;
+        for (var i = 0; i < 10; i++)
+        {
+            Ms(1000);
+            a.Compute();
+        }
+        a.SetTraction(0.3); // the wait counts from the end of the braking, not from the demand
+        Assert.Equal(6f, ValueOf(a.Compute(), TraxxHandle));
+    }
+
+    [Fact]
+    public void BundledTraxx_MotorsBrakeUnderPower_GoesBackToNeutralFirst()
+    {
+        var a = CreateBundled("E186-134");
+        a.Engage();
+        values[TraxxBrakeCyl] = 0f;
+        values[TraxxHandle] = 5f;
+        values[TraxxPower] = 0.3f;
+        a.SetTraction(0.3);
+        Assert.Equal(5f, ValueOf(a.Compute(), TraxxHandle));
+        values[TraxxPower] = -0.1f; // the train protection brakes
+        Assert.Equal(3f, ValueOf(a.Compute(), TraxxHandle));
+        values[TraxxPower] = 0f;
+        Ms(5000);
+        Assert.Equal(3f, ValueOf(a.Compute(), TraxxHandle));
+        Ms(5000);
+        Assert.Equal(6f, ValueOf(a.Compute(), TraxxHandle));
+    }
+
+    // Measured 2026-12-28 (ET25-002): the same lock, but it ends together with the electric brake: 0.4 s at 0 were enough.
+    [Fact]
+    public void BundledDragon2_WaitsAtZeroUntilTheElectricBrakeIsReleased()
+    {
+        const string handle = "physics_input_general/drive_handle";
+        const string power = "physics_output_e6act/motor1_actual_power_pct";
+        var a = CreateBundled("ET25-002");
+        a.Engage();
+        values["physics_output_e6act/brake_cylinder1_pressure"] = 0f;
+        values[handle] = 0f;
+        a.SetTraction(0.3);
+        for (var p = -0.25f; p < -0.002f; p += 0.003f)
+        {
+            values[power] = p;
+            Assert.Equal(0f, ValueOf(a.Compute(), handle));
+            Ms(100);
+        }
+        values[power] = 0f; // the second counts from the last sign of braking, 0.1 s ago
+        Assert.Equal(0f, ValueOf(a.Compute(), handle));
+        Ms(800);
+        Assert.Equal(0f, ValueOf(a.Compute(), handle));
+        Ms(100);
+        Assert.Equal(0.3f, ValueOf(a.Compute(), handle));
+        values[power] = 0.3f;
+        Assert.Equal(0.3f, ValueOf(a.Compute(), handle));
+    }
+
     [Fact]
     public void BundledTraxx_ConnectedWithSteadyBrakes_RecoversOnceThePressureIsKnown()
     {

@@ -1,6 +1,6 @@
 {
   "$schema": "../profile.schema.json",
-  "$comment": "Traxx: E186, EU43 and the diesel BR285 share the class traxx_e186. Designations E186-134 and EU43-002 seen in the game on 2026-12-28; the EU43 behaved the same in a short drive. BR285: vehicle name from the train list of the game, not measured.",
+  "$comment": "Traxx: E186, EU43 and the diesel BR285 share the class traxx_e186. Designations E186-134 and EU43-002 seen in the game on 2026-12-28. The BR285 reports the designation E186 (BR285-121, rec-20261228-172954), so it cannot be told from the electric ones. EU43-002 and BR285-121 were driven through the library with braking at speed, emergency brake while moving, recovery and departure after it (same recording).",
   "id": "traxx",
   "designations": ["E186", "EU43", "BR285"],
   "topicPrefixes": ["physics_input_traxx_e186/", "physics_output_traxx_e186/"],
@@ -39,12 +39,19 @@
   },
   "commands": {
     "tractionInterlock": {
-      "$comment": "measured 2026-12-28 (single player, E186-133, rec-20261228-111703): power demanded with 0.8 bar in the cylinder stayed off, also after the brakes had released, until drive_handle was back at 3. So traction waits in neutral until the cylinder is empty. 0.1 bar is taken over from the Dragon 2.",
+      "$comment": "measured 2026-12-28 (single player, E186-133, rec-20261228-111703): power demanded with 0.8 bar in the cylinder stayed off, also after the brakes had released, until drive_handle was back at 3. So traction waits in neutral until the cylinder is empty. 0.1 bar is taken over from the Dragon 2. brakingReleaseMs, measured 2026-12-28 (single player, EU43-002, rec-20261228-172954) and BR285-121: the vehicle goes on holding its brakes after the motor power is back at 0. Power demanded 0, 1.0, 6.4 and 6.8 s later stayed off, 8.4 and 8.7 s later it came.",
       "feedback": "physics_output_traxx_e186/brake_cylinder1_pressure",
       "releasedAtOrBelow": 0.1,
       "releaseValue": 3,
       "unlockValue": 3,
-      "unlockMs": 0
+      "unlockMs": 0,
+      "brakingWhile": {
+        "$comment": "electric brake, measured 2026-12-28 (single player, BR285-121, rec-20261228-172954): after braking at speed the motor power goes back from -0.21 to 0 in about 17 s with an empty cylinder; power demanded meanwhile stays off until drive_handle has been back at 3. -0.001 leaves out rounding.",
+        "topic": "physics_output_traxx_e186/motor1_actual_power_pct",
+        "op": "lte",
+        "value": -0.001
+      },
+      "brakingReleaseMs": 10000
     },
     "traction": [
       {

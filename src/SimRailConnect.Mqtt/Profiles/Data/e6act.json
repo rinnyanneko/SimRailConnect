@@ -1,6 +1,6 @@
 {
   "$schema": "../profile.schema.json",
-  "$comment": "Dragon 2: ET25 / E6ACTa and the dual-mode E6ACTadb. Designation 'E6ACTa-014' measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703); the others: vehicle names from the game's train list (2026-12-28). ETCS has to be started by the driver, otherwise its roll-away protection brakes after a few metres.",
+  "$comment": "Dragon 2: ET25 / E6ACTa and the dual-mode E6ACTadb. Designations 'E6ACTa-014', 'ET25-002' and 'E6ACTadb-027' seen in the game on 2026-12-28; all three were driven through the library with braking at speed, emergency brake while moving, recovery and departure after it (rec-20261228-172954). ETCS has to be started by the driver, otherwise its roll-away protection brakes after a few metres.",
   "id": "e6act",
   "designations": ["E6ACTa", "E6ACTadb", "E6ACT", "ET25"],
   "topicPrefixes": ["physics_input_e6act/", "physics_output_e6act/"],
@@ -39,12 +39,19 @@
   },
   "commands": {
     "tractionInterlock": {
-      "$comment": "measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703): traction applied with 0.26 bar or more in the cylinder (or with the spring brake on) stays without power until drive_handle is back at 0; at about 0.2 bar it worked. So traction waits at 0 until the cylinder is empty. No unlock step: the handle already waits at 0.",
+      "$comment": "measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703): traction applied with 0.26 bar or more in the cylinder (or with the spring brake on) stays without power until drive_handle is back at 0; at about 0.2 bar it worked. So traction waits at 0 until the cylinder is empty. No unlock step: the handle already waits at 0. brakingReleaseMs, measured 2026-12-28 (single player, ET25-002, rec-20261228-172954): once the motor power was back at 0, 0.4 s at 0 were enough; 1 s leaves a margin.",
       "feedback": "physics_output_e6act/brake_cylinder1_pressure",
       "releasedAtOrBelow": 0.1,
       "releaseValue": 0,
       "unlockValue": 0,
-      "unlockMs": 0
+      "unlockMs": 0,
+      "brakingWhile": {
+        "$comment": "electric brake, measured 2026-12-28 (single player, ET25-002, rec-20261228-172954): after braking at speed the motor power goes back from -0.25 to 0 in about 9 s with an empty cylinder; traction demanded meanwhile stays off until drive_handle has been back at 0. -0.001 leaves out rounding.",
+        "topic": "physics_output_e6act/motor1_actual_power_pct",
+        "op": "lte",
+        "value": -0.001
+      },
+      "brakingReleaseMs": 1000
     },
     "traction": [
       {

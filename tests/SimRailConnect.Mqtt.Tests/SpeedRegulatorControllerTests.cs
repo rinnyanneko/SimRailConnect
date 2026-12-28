@@ -86,6 +86,69 @@ public sealed class SpeedRegulatorControllerTests
         Assert.Equal(0.0, ModeAt(c => c.SetTarget(0), 50, false));
     }
 
+    private static float Mode(SpeedRegulatorController c, int ms, double? speed, bool braking = false)
+        => Run(c, T0.AddMilliseconds(ms), speed, braking).Single(w => w.Topic == "mode").Value;
+
+    private static SpeedRegulatorController NewWithStartMs()
+    {
+        var c = new SpeedRegulatorController(Def() with { Mode = new RegulatorModeDef("mode", 0f, 1f, 2f, 3f, 5.0, 4000) });
+        c.SetTarget(60);
+        return c;
+    }
+
+    // Measured 2026-12-28 (163_021-9): from stop straight to run gave no power for 25 s; after about 3 s in start it came.
+    [Fact]
+    public void Compute_AfterStopWhileRolling_StartsForStartMsBeforeRun()
+    {
+        var c = NewWithStartMs();
+        Assert.Equal(0f, Mode(c, 0, 40, braking: true));
+        Assert.Equal(3f, Mode(c, 100, 40));
+        Assert.Equal(3f, Mode(c, 4000, 40));
+        Assert.Equal(2f, Mode(c, 4100, 40));
+        Assert.Equal(2f, Mode(c, 4200, 40));
+        Assert.Equal(0f, Mode(c, 5000, 40, braking: true)); // stop again: the start has to be repeated
+        Assert.Equal(3f, Mode(c, 5100, 40));
+    }
+
+    [Fact]
+    public void Compute_CoastAfterRun_NeedsNoStart()
+    {
+        var c = NewWithStartMs();
+        Mode(c, 0, 40);
+        Assert.Equal(2f, Mode(c, 4000, 40));
+        c.Coast();
+        Assert.Equal(1f, Mode(c, 5000, 40));
+        c.SetTarget(60);
+        Assert.Equal(2f, Mode(c, 6000, 40));
+    }
+
+    [Fact]
+    public void Compute_InterruptedStart_BeginsAgain()
+    {
+        var c = NewWithStartMs();
+        Assert.Equal(3f, Mode(c, 0, 40));
+        c.Coast();
+        Assert.Equal(1f, Mode(c, 2000, 40));
+        c.SetTarget(60);
+        Assert.Equal(3f, Mode(c, 5000, 40));
+        Assert.Equal(3f, Mode(c, 8900, 40));
+        Assert.Equal(2f, Mode(c, 9000, 40));
+    }
+
+    [Fact]
+    public void StopAndClear_StartIsNeededAgain()
+    {
+        foreach (var end in new Action<SpeedRegulatorController>[] { c => c.Stop(), c => c.Clear() })
+        {
+            var c = NewWithStartMs();
+            Mode(c, 0, 40);
+            Assert.Equal(2f, Mode(c, 4000, 40));
+            end(c);
+            c.SetTarget(60);
+            Assert.Equal(3f, Mode(c, 5000, 40));
+        }
+    }
+
     [Fact]
     public void Compute_TargetAtNonZeroReleaseValue_StopAndNoPress()
     {

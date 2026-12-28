@@ -391,6 +391,7 @@ bool hasRegulator = client.Controls.HasSpeedRegulator;
   - 目標 = `releaseValue`（CD163 是 0）→ 停車
   - 目標 > 0，速度未知或 < `StartUntilKmh`（5）→ 啟動
   - 目標 > 0，速度 ≥ 5 → 運轉
+  - **2026-12-28 實測後的修正：** 撥桿放過停車之後（制動、EB、Release、停車目標），不管速度多少都要先在啟動停留 `startMs`（CD163：6 秒）才改運轉。行進中制動後直接從停車到運轉，25 秒都沒有電流；放啟動約 3 秒就有。從滑行回運轉不需要。
 - **EB**：除了原本的 EB 寫入，撥桿也寫成停車，並清掉目標和滑行。EB 解除後撥桿留在停車，等使用端下一次呼叫 `SetSpeedTargetAsync` 或 `CoastAsync` 才會動。
 - **Release**：撥桿寫成停車（停著時有保持制動，行進中只切斷牽引）；`control_mode` 和設定速度不動。
 - 斷線、換車時跟其他控制一樣停止，不再寫入。
@@ -400,7 +401,7 @@ bool hasRegulator = client.Controls.HasSpeedRegulator;
 "speedRegulator": {
   "enable": { "topic": "physics_input_163/control_mode", "on": 1 },
   "setpoint": { "topic": "physics_input_163/speed_ctrl_rq", "values": [0,10,20,30,40,50,60,70,80,90,100,110,120], "releaseValue": 0, "pressMs": 1000, "repressIntervalMs": 5000 },
-  "mode": { "topic": "physics_input_163/driving_mode", "stop": 0, "coast": 1, "run": 2, "start": 3, "startUntilKmh": 5 }
+  "mode": { "topic": "physics_input_163/driving_mode", "stop": 0, "coast": 1, "run": 2, "start": 3, "startUntilKmh": 5, "startMs": 6000 }
 }
 ```
 
@@ -418,6 +419,7 @@ bool hasRegulator = client.Controls.HasSpeedRegulator;
   - `unlockMs` 可以是 0（跳過解鎖）。牽引段可以是 `stepped`，但必須有 `released`。
   - 同一個程序也用在 EU07 和 ET22：接觸器只在第 1 檔閉合，所以 `unlockValue` 是 1。
   - 開始時 `feedback` 未知，但已知手柄停在 `releaseValue` 的話，先解鎖再寫需求。
+  - Traxx（BR285、EU43、E186）和 Dragon 2 高速時只用電制，制動缸一直是空的，但電制還沒結束就給牽引一樣會鎖住。所以追加選填的 `brakingWhile`（條件：馬達功率是負的）和 `brakingReleaseMs`（條件最後一次成立之後再等的時間）：等待期間和制動缸還有壓力時一樣，手柄停在 `releaseValue`。Traxx 功率歸零後車輛還會保持制動約 8 秒，而且沒有任何 topic 看得到，所以是固定等 10 秒；Dragon 2 功率歸零後就解開，等 1 秒。
   - 偵測牽引鎖定和處理由使用端負責，庫只做預防的程序（使用者 2026-12-12 決定）。
 
 ## 6. 留給實作者決定的部分

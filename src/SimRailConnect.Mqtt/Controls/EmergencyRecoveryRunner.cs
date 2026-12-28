@@ -102,22 +102,10 @@ internal sealed class EmergencyRecoveryRunner(
         var timeout = TimeSpan.FromMilliseconds(Math.Max(0, timeoutMs));
         while (true)
         {
-            if (IsMet(until)) return true;
+            if (until.IsMet(read(until.Topic))) return true; // unknown is never satisfied
             var remaining = timeout - time.GetElapsedTime(start);
             if (remaining <= TimeSpan.Zero) return false;
             await Task.Delay(remaining < PollInterval ? remaining : PollInterval, time, ct).ConfigureAwait(false);
         }
-    }
-
-    private bool IsMet(Condition c)
-    {
-        if (read(c.Topic) is not { } v) return false; // unknown is never satisfied
-        return c.Op switch
-        {
-            ConditionOp.Eq => v == c.Value,
-            ConditionOp.Gte => v >= c.Value,
-            ConditionOp.Lte => v <= c.Value,
-            _ => false,
-        };
     }
 }

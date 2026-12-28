@@ -100,6 +100,9 @@ public sealed record FeedbackTerm(string Topic, double Weight);
 /// and held for <see cref="UnlockMs"/> (clears a lock; 0 skips this step), then the demand. Unknown feedback does not hold traction back.
 /// Feedback above the threshold starts the sequence over, except for <see cref="ReapplyGraceMs"/> from the start of the
 /// unlock on: on the Impuls the unlock value applies the holding brake again, which releases under power.
+/// While <see cref="BrakingWhile"/> holds, and for <see cref="BrakingReleaseMs"/> after it, the brakes count as applied
+/// whatever the feedback says (the electric brake, which leaves the cylinder empty); an unknown topic does not hold
+/// traction back.
 /// </summary>
 public sealed record TractionInterlockDef(
     string Feedback,
@@ -107,7 +110,9 @@ public sealed record TractionInterlockDef(
     float ReleaseValue,
     float UnlockValue,
     int UnlockMs = 500,
-    int ReapplyGraceMs = 0);
+    int ReapplyGraceMs = 0,
+    Condition? BrakingWhile = null,
+    int BrakingReleaseMs = 0);
 
 /// <summary>The handle and value used for emergency braking.</summary>
 public sealed record EmergencyDef(string Handle, float Value);
@@ -137,7 +142,17 @@ public sealed record WaitStep(int Ms) : RecoveryStep;
 public sealed record WaitUntilStep(Condition Until, int TimeoutMs) : RecoveryStep;
 
 /// <summary>A comparison of a topic's latest value against a constant.</summary>
-public sealed record Condition(string Topic, ConditionOp Op, float Value);
+public sealed record Condition(string Topic, ConditionOp Op, float Value)
+{
+    /// <summary>Whether the topic's latest value meets the condition. Unknown (null) or NaN never does.</summary>
+    internal bool IsMet(float? latest) => latest is { } v && Op switch
+    {
+        ConditionOp.Eq => v == Value,
+        ConditionOp.Gte => v >= Value,
+        ConditionOp.Lte => v <= Value,
+        _ => false,
+    };
+}
 
 /// <summary>Comparison operator for <see cref="Condition"/>.</summary>
 public enum ConditionOp
@@ -165,8 +180,11 @@ public sealed record RegulatorEnableDef(string Topic, float On);
 /// <summary>Target speed entry: write one of <see cref="Values"/> for <see cref="PressMs"/>, then <see cref="ReleaseValue"/>; repeat every <see cref="RepressIntervalMs"/>.</summary>
 public sealed record RegulatorSetpointDef(string Topic, IReadOnlyList<float> Values, float ReleaseValue, int PressMs, int RepressIntervalMs);
 
-/// <summary>Driving mode selector values; <see cref="Start"/> is used until <see cref="StartUntilKmh"/> is reached.</summary>
-public sealed record RegulatorModeDef(string Topic, float Stop, float Coast, float Run, float Start, double StartUntilKmh);
+/// <summary>
+/// Driving mode selector values; <see cref="Start"/> is used until <see cref="StartUntilKmh"/> is reached and, after
+/// <see cref="Stop"/>, for at least <see cref="StartMs"/> at any speed.
+/// </summary>
+public sealed record RegulatorModeDef(string Topic, float Stop, float Coast, float Run, float Start, double StartUntilKmh, int StartMs = 0);
 
 /// <summary>The profile in effect (general merged with the vehicle) and whether the vehicle was recognised.</summary>
 public sealed record ResolvedProfile(VehicleProfile Effective, bool IsKnown);

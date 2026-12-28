@@ -81,8 +81,8 @@
         "releaseValue": 0, "pressMs": 1000, "repressIntervalMs": 5000
       },
       "mode": {
-        "$comment": "spec 5.10, measured 2026-12-12 (165017 / 170056 / 171046): driving_mode 0 stop, 1 coast, 2 run, 3 start; start until 5 km/h (user).",
-        "topic": "physics_input_163/driving_mode", "stop": 0, "coast": 1, "run": 2, "start": 3, "startUntilKmh": 5
+        "$comment": "spec 5.10, measured 2026-12-12 (165017 / 170056 / 171046): driving_mode 0 stop, 1 coast, 2 run, 3 start; start until 5 km/h (user). startMs, measured 2026-12-28 (single player, 163_021-9, rec-20261228-172954): after braking at 45 km/h, from 0 straight to 2 gave no motor current for 25 s; in 3 the current came after 3 s and stayed when the lever went to 2. From 1 to 2 the power comes at once. 6 s leave a margin.",
+        "topic": "physics_input_163/driving_mode", "stop": 0, "coast": 1, "run": 2, "start": 3, "startUntilKmh": 5, "startMs": 6000
       }
     }
   }

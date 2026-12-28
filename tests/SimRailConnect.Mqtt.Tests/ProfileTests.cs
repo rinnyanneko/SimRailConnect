@@ -344,6 +344,16 @@ public class ProfileTests
     }
 
     [Fact]
+    public void Regulator_StartMs_DefaultsToZeroAndRejectsNegative()
+    {
+        var json = ReadTestProfile(RegulatorFile);
+        Assert.Equal(0, ProfileLoader.Parse(json, "edited").Commands.SpeedRegulator!.Mode.StartMs);
+        var ex = Assert.Throws<ProfileValidationException>(() => ProfileLoader.Parse(
+            json.Replace("\"startUntilKmh\": 5", "\"startUntilKmh\": 5, \"startMs\": -1"), "edited"));
+        Assert.Equal("commands.speedRegulator.mode.startMs", ex.Path);
+    }
+
+    [Fact]
     public void Regulator_EnableOptional()
     {
         var json = ReadTestProfile(RegulatorFile)
@@ -474,6 +484,8 @@ public class ProfileTests
     [InlineData("\"\"", "0.1", "commands.tractionInterlock.feedback")]
     [InlineData("\"physics_output_x/bc\"", "-0.1", "commands.tractionInterlock.releasedAtOrBelow")]
     [InlineData("\"physics_output_x/bc\"", "0.1, \"unlockMs\": -5", "commands.tractionInterlock.unlockMs")]
+    [InlineData("\"physics_output_x/bc\"", "0.1, \"brakingWhile\": { \"topic\": \"\", \"op\": \"lte\", \"value\": 0 }", "commands.tractionInterlock.brakingWhile.topic")]
+    [InlineData("\"physics_output_x/bc\"", "0.1, \"brakingReleaseMs\": -1", "commands.tractionInterlock.brakingReleaseMs")]
     public void TractionInterlock_Invalid_Rejected(string feedback, string value, string path)
     {
         var json = ReadTestProfile("single-lever.json").Replace("\"commands\": {",

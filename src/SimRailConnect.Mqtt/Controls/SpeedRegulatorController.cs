@@ -19,6 +19,10 @@ internal sealed class SpeedRegulatorController(SpeedRegulatorDef def)
     private DateTimeOffset _pressStart;
     private float? _lastPressedValue;
 
+    // Whether the lever has been in start long enough (StartMs) since it was last at stop or its position was unknown.
+    private bool _started;
+    private DateTimeOffset? _startSince;
+
     /// <summary>The rounded target speed, or null when there is no target.</summary>
     public double? TargetKmh { get; private set; }
 
@@ -69,6 +73,8 @@ internal sealed class SpeedRegulatorController(SpeedRegulatorDef def)
         TargetKmh = null;
         _coasting = false;
         _lastPressedValue = null;
+        _started = false; // the driver may move the lever now
+        _startSince = null;
     }
 
     /// <summary>
@@ -113,7 +119,7 @@ internal sealed class SpeedRegulatorController(SpeedRegulatorDef def)
         {
             lever = mode.Stop;
         }
-        else if (speedKmh is null || speedKmh < mode.StartUntilKmh)
+        else if (speedKmh is null || speedKmh < mode.StartUntilKmh || NeedsStart(now))
         {
             lever = mode.Start;
         }
@@ -122,6 +128,7 @@ internal sealed class SpeedRegulatorController(SpeedRegulatorDef def)
             lever = mode.Run;
         }
 
+        TrackStart(now, lever);
         writes.Add(new PendingWrite(mode.Topic, lever));
 
         if (TargetKmh is { } target && !_pressing && !justReleased)
@@ -139,6 +146,31 @@ internal sealed class SpeedRegulatorController(SpeedRegulatorDef def)
         }
 
         return writes;
+    }
+
+    /// <summary>After stop the lever has to stay in start for StartMs: going straight to run gives no power on CD163.</summary>
+    private bool NeedsStart(DateTimeOffset now)
+        => !_started && now - (_startSince ?? now) < TimeSpan.FromMilliseconds(def.Mode.StartMs);
+
+    private void TrackStart(DateTimeOffset now, float lever)
+    {
+        var mode = def.Mode;
+        if (lever == mode.Start)
+        {
+            _startSince ??= now;
+            return;
+        }
+
+        if (lever == mode.Run)
+        {
+            _started = true;
+        }
+        else if (lever == mode.Stop)
+        {
+            _started = false;
+        }
+
+        _startSince = null;
     }
 
     /// <summary>A target equal to the release value means "stop": lever at stop and no key press.</summary>

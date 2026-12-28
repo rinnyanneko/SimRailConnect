@@ -7,14 +7,14 @@ JSON 格式的正式定義在 [`src/SimRailConnect.Mqtt/Profiles/profile.schema.
 | 檔案 | 車型 | 適合當什麼的範本 |
 | --- | --- | --- |
 | `general.json` | 所有車型共用的 topic | |
-| `impuls.json` | Impuls 36WEd、EN98A（37WEa 未測） | 牽引和制動共用一支連續手柄、起步程序、方向按鈕 |
+| `impuls.json` | Impuls 36WEd、EN98A（36WEa、37WEa 沒有車可以測） | 牽引和制動共用一支連續手柄、起步程序、方向按鈕 |
 | `163.json` | CD163 | 車上調速器、`stepped` 制動閥、方向桿 |
 | `ed250.json` | ED250 Pendolino | 有禁用區間的 `range` 制動 |
-| `e6act.json` | Dragon 2（E6ACTa；E6ACTadb、ET25 未測） | 用制動管壓力調節的 `stepped` 制動 |
-| `traxx.json` | Traxx（E186、EU43；BR285 未測） | 牽引和制動都是 `stepped`，有獨立的空檔位置 |
+| `e6act.json` | Dragon 2（E6ACTa、E6ACTadb、ET25） | 用制動管壓力調節的 `stepped` 制動 |
+| `traxx.json` | Traxx（E186、EU43、BR285） | 牽引和制動都是 `stepped`，有獨立的空檔位置 |
 | `elf.json` | Elf（EN76、EN96） | 牽引和制動共用一支 `stepped` 手柄 |
 | `en57.json` | EN57、EN71 | 分檔牽引、電空制動 |
-| `eu07.json` | EU07、EP08（EP07 未測） | 分檔牽引、`positions` 制動、需要按鈕的 EB 解除 |
+| `eu07.json` | EU07、EP07、EP08 | 分檔牽引、`positions` 制動、需要按鈕的 EB 解除 |
 | `et22.json` | ET22 | 分檔牽引、`range` 制動 |
 | `ty2.json` | Ty2 蒸汽機車 | 沒有壓力 output、不支援常用制動的車 |
 
@@ -235,22 +235,29 @@ CD163（內建 `163.json`，實測 `simrail-mqtt-20261212-183901`）不需要充
 | --- | --- | --- | --- | --- |
 | `impuls` | 0.001 | 0.1 bar | 0，500 ms | 只有主控制器高於 0 才會緩解；空氣制動有殘壓時離開空檔會鎖住，回 0 才解開 |
 | `ed250` | 0 | 0.1 bar | 0，500 ms | 制動中給牽引會鎖住 |
-| `e6act`、`traxx` | 0、3（空檔） | 0.1 bar | 不需要（0 ms） | 制動中給牽引會沒有動力，直到手柄回空檔 |
+| `e6act`、`traxx` | 0、3（空檔） | 0.1 bar，而且電制已結束 | 不需要（0 ms） | 制動中（包括電制）給牽引會沒有動力，直到手柄回空檔 |
 | `eu07`、`et22` | 0 | 0.5 bar | 1（第 1 檔），1000 ms | 接觸器只在第 1 檔閉合，直接推到高檔沒有動力 |
 
 - 已 `Engage`、牽引需求 > 0、沒有制動需求時：
 
-  1. `feedback` 已知而且高於 `releasedAtOrBelow`：牽引手柄寫 `releaseValue`（緩解中）。
+  1. `feedback` 已知而且高於 `releasedAtOrBelow`，或電制還沒結束（見 `brakingWhile`）：牽引手柄寫 `releaseValue`（緩解中）。
   2. 降到門檻以下（等於門檻也算）：寫 `unlockValue`，保持 `unlockMs` 毫秒（解鎖）。`unlockMs` 是 0 時跳過這一步。
   3. 然後寫入需求，直到需求變 0、有制動需求、`ReleaseAsync`、`Engage`、EB（包括 EB 解除），或 `feedback` 又升到門檻以上（從第 1 步重來）。
 - **`reapplyGraceMs`（選填，預設 0）**：從解鎖開始算，這段時間內 `feedback` 高於門檻不會重來。Impuls 停車時主控制器回到 0，保持制動（2.3 bar）會在半秒內重新施加；它本身不會鎖牽引，給牽引後約 2 秒就緩解。沒有這段寬限的話，程序會一直在第 1、2 步之間循環，車永遠不動。
+- **`brakingWhile`、`brakingReleaseMs`（選填）**：高速時有些車型只用電制，制動缸一直是空的，光看 `feedback` 看不出還在制動。`brakingWhile` 是一個條件（`topic`、`op`、`value`，和 `waitUntil` 的 `until` 相同），成立時表示車輛還在制動；`brakingReleaseMs` 是條件最後一次成立之後還要等的時間（預設 0）。沒有要求牽引時也會記錄，所以惰行一段時間後再要求牽引不必重等。條件的 topic 還沒推送過就當作沒有在制動。
+
+  | 車型表 | 條件 | 電制消退 | `brakingReleaseMs` | 實測（2026-12-28） |
+  | --- | --- | --- | --- | --- |
+  | `traxx` | `motor1_actual_power_pct` ≤ -0.001 | 約 17 秒 | 10000 | 功率歸零後 6.8 秒離開空檔仍會鎖住，8.4 秒正常 |
+  | `e6act` | 同上 | 約 9 秒 | 1000 | 功率歸零後在 0 停 0.4 秒就正常 |
+
 - 要求牽引時 `feedback` 已經在門檻以下：只有在知道牽引手柄目前不在 `releaseValue` 時才直接寫需求（手柄位置來自最後一次推送或寫入的值）；手柄位置未知、或還停在 `releaseValue`（例如緩解中途重新 `Engage`、重新連線）時，先做第 2 步解鎖。
 - 程序進行中 `feedback` 變成未知（或 NaN）：當作已緩解，照樣先解鎖再寫需求。程序中改變需求不會重來，解鎖結束後寫最新的需求。
 - 牽引需求 0：照舊寫運轉位置。
 - 程序開始時 `feedback` 未知（還沒推送過，或 NaN）不擋：已知手柄停在 `releaseValue` 就先做第 2 步，否則直接寫需求，這時仍可能被鎖住。
 - 制動需求永遠優先，EB 期間不寫任何東西。程序中的牽引仍回傳 `Ok`，原因看 `TrainState.BrakeCylinderBar`。
 - 只能用在牽引**只有一支手柄**、沒有 `speedRegulator` 的車型表；牽引段是 `stepped` 的話必須有 `released`（錯誤路徑 `commands.tractionInterlock`）：程序直接寫 `releaseValue` / `unlockValue`，並讀這支手柄的位置。
-- 驗證：`feedback` 不能是空字串；`releasedAtOrBelow` 必須是有限值而且 ≥ 0；`releaseValue`、`unlockValue` 必填而且是有限值；`unlockMs` 選填（預設 500）、必須 ≥ 0；`reapplyGraceMs` 選填（預設 0）、必須 ≥ 0。錯誤路徑是 `commands.tractionInterlock.<欄位>`。
+- 驗證：`feedback` 不能是空字串；`releasedAtOrBelow` 必須是有限值而且 ≥ 0；`releaseValue`、`unlockValue` 必填而且是有限值；`unlockMs` 選填（預設 500）、必須 ≥ 0；`reapplyGraceMs`、`brakingReleaseMs` 選填（預設 0）、必須 ≥ 0；`brakingWhile` 選填，規則和其他條件相同。錯誤路徑是 `commands.tractionInterlock.<欄位>`。
 - 合併：車型表的 `tractionInterlock` 蓋過 `general.json` 的。
 
 ## speedRegulator：車上調速器（選填）
@@ -261,14 +268,14 @@ CD163（內建 `163.json`，實測 `simrail-mqtt-20261212-183901`）不需要充
 "speedRegulator": {
   "enable": { "topic": "physics_input_163/control_mode", "on": 1 },
   "setpoint": { "topic": "physics_input_163/speed_ctrl_rq", "values": [0,10,20,30,40,50,60,70,80,90,100,110,120], "releaseValue": 0, "pressMs": 1000, "repressIntervalMs": 5000 },
-  "mode": { "topic": "physics_input_163/driving_mode", "stop": 0, "coast": 1, "run": 2, "start": 3, "startUntilKmh": 5 }
+  "mode": { "topic": "physics_input_163/driving_mode", "stop": 0, "coast": 1, "run": 2, "start": 3, "startUntilKmh": 5, "startMs": 6000 }
 }
 ```
 
 - `enable`：開啟調速器的開關（寫入 `on`）。可省略。
 - `setpoint`：設定速度。把 `values` 其中一個值寫入 `topic`，`pressMs` 毫秒後寫回 `releaseValue`；因為讀不到目前的設定值，每隔 `repressIntervalMs` 重按一次。`values` 必須非空、嚴格遞增、每個值 ≥ 0；`pressMs` > 0；`repressIntervalMs` > `pressMs`。
-- `mode`：行駛模式撥桿。起步用 `start`，速度達到 `startUntilKmh`（≥ 0）後改 `run`；`coast` 為滑行、`stop` 為停車。制動中（制動需求 > 0，或某支 `stepped` 制動手柄還在寫 `decrease` 緩解、沒有停滯）撥桿一律放 `stop`，緩解結束後才照上面的規則。
-- `enable`、`setpoint`、`mode` 的 `topic` 都不能是空字串；除了 `enable` 之外，所有欄位都必填。
+- `mode`：行駛模式撥桿。起步用 `start`，速度達到 `startUntilKmh`（≥ 0）後改 `run`；`coast` 為滑行、`stop` 為停車。選填的 `startMs`（≥ 0，預設 0）：撥桿放過 `stop` 之後，不管速度多少，至少要在 `start` 停留這麼久才改 `run`。CD163 的接觸器只在 `start` 閉合：行進中制動後直接從 `stop` 到 `run`，25 秒都沒有電流；放 `start` 約 3 秒就有（實測 2026-12-28）。從 `coast` 回 `run` 不需要。制動中（制動需求 > 0，或某支 `stepped` 制動手柄還在寫 `decrease` 緩解、沒有停滯）撥桿一律放 `stop`，緩解結束後才照上面的規則。
+- `enable`、`setpoint`、`mode` 的 `topic` 都不能是空字串；除了 `enable` 和 `mode.startMs` 之外，所有欄位都必填。
 - 有 `speedRegulator` 的車型表**不能**對照 `traction`（錯誤路徑 `commands.traction`）：這時 `SetTractionAsync` 回傳 `Unsupported`，牽引的對照只會被 Release 和 EB 寫入，沒有意義。
 - 調速器的三個 topic（`enable`、`setpoint`、`mode`）和所有 `handles` 的 topic 兩兩不能相同（錯誤路徑 `commands.speedRegulator`）。
 - 這條 topic 不重複的規則只用在有 `speedRegulator` 的車型表；沒有調速器的車型表，兩支手柄用同一個 topic 不會被擋。
@@ -287,6 +294,7 @@ CD163（內建 `163.json`，實測 `simrail-mqtt-20261212-183901`）不需要充
 6. **實測控制**：先測 `SetBrake`（寧可先確認制動方向和 EB 都正確再測牽引），確認 EB 的鎖定與解除程序在行進中和停車時都能做完。
    - 用錄檔確認車**真的動了**（`trainset/speed`），不要只看手柄值。
    - 至少測這幾種起步：剛載入、電制停車後、**EB 解除後馬上起步**（Impuls 的牽引鎖定只在這時出現）。
+   - 有電制的車型，還要測**高速制動後，車還在走就馬上再要求牽引**（`SetBrake(0)` 後立刻 `SetTraction`）。Traxx 和 Dragon 2 的電制鎖定只在這時出現，停車後起步測不到；看馬達功率有沒有真的上升。
    - ED250、Impuls、Dragon 2 要先在車上的 ETCS 螢幕完成啟動，不然動幾公尺就會觸發防溜制動。
    - SHP／警醒裝置要按時確認，不然它自己的制動會混進量測結果。
 7. **收錄為內建車型**：把檔案放進 `src/SimRailConnect.Mqtt/Profiles/Data/`（會以內嵌資源打包），並補上重播或單元測試。

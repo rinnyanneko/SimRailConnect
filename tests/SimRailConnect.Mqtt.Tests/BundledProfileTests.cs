@@ -149,7 +149,7 @@ public class BundledProfileTests
         Assert.Equal("physics_input_163/speed_ctrl_rq", r.Setpoint.Topic);
         Assert.Equal(Enumerable.Range(0, 13).Select(i => i * 10f), r.Setpoint.Values);
         Assert.Equal((0f, 1000, 5000), (r.Setpoint.ReleaseValue, r.Setpoint.PressMs, r.Setpoint.RepressIntervalMs));
-        Assert.Equal(new RegulatorModeDef("physics_input_163/driving_mode", 0, 1, 2, 3, 5), r.Mode);
+        Assert.Equal(new RegulatorModeDef("physics_input_163/driving_mode", 0, 1, 2, 3, 5, 6000), r.Mode);
     }
 
     [Fact]

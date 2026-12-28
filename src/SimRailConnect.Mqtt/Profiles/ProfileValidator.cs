@@ -89,6 +89,8 @@ public static class ProfileValidator
                     Fail("commands.tractionInterlock.unlockValue", "must be a finite number");
                 if (c.TractionInterlock.UnlockMs < 0) Fail("commands.tractionInterlock.unlockMs", "must be 0 or more");
                 if (c.TractionInterlock.ReapplyGraceMs < 0) Fail("commands.tractionInterlock.reapplyGraceMs", "must be 0 or more");
+                if (c.TractionInterlock.BrakingWhile is { } braking) ValidateCondition(braking, "commands.tractionInterlock.brakingWhile");
+                if (c.TractionInterlock.BrakingReleaseMs < 0) Fail("commands.tractionInterlock.brakingReleaseMs", "must be 0 or more");
             }
             if (c.Doors is not null)
             {
@@ -123,6 +125,7 @@ public static class ProfileValidator
             RequireTopic(r.Mode.Topic, $"{root}.mode.topic");
             if (!double.IsFinite(r.Mode.StartUntilKmh) || r.Mode.StartUntilKmh < 0)
                 Fail($"{root}.mode.startUntilKmh", "must be a finite number >= 0");
+            if (r.Mode.StartMs < 0) Fail($"{root}.mode.startMs", "startMs must be >= 0");
         }
 
         /// <summary>The regulator's enable, setpoint and mode topics and every handle topic must all differ.</summary>
