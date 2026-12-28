@@ -98,13 +98,16 @@ public sealed record FeedbackTerm(string Topic, double Weight);
 /// (Impuls): while <see cref="Feedback"/> is known and above <see cref="ReleasedAtOrBelow"/> the traction handles are
 /// written <see cref="ReleaseValue"/> (releases the brakes); once at or below, <see cref="UnlockValue"/> is written
 /// and held for <see cref="UnlockMs"/> (clears a lock; 0 skips this step), then the demand. Unknown feedback does not hold traction back.
+/// Feedback above the threshold starts the sequence over, except for <see cref="ReapplyGraceMs"/> from the start of the
+/// unlock on: on the Impuls the unlock value applies the holding brake again, which releases under power.
 /// </summary>
 public sealed record TractionInterlockDef(
     string Feedback,
     double ReleasedAtOrBelow,
     float ReleaseValue,
     float UnlockValue,
-    int UnlockMs = 500);
+    int UnlockMs = 500,
+    int ReapplyGraceMs = 0);
 
 /// <summary>The handle and value used for emergency braking.</summary>
 public sealed record EmergencyDef(string Handle, float Value);

@@ -446,7 +446,8 @@ internal sealed class ControlArbiter
     /// above the threshold, then Unlocking (write UnlockValue for UnlockMs, skipped when that is 0), then Done (write the demand). Only runs
     /// while engaged, EB Off, traction demand &gt; 0 and no brake demand; otherwise Idle. Unknown (or NaN) feedback never
     /// blocks: Done, after the unlock when the handle is known to be at ReleaseValue. Feedback rising above the threshold
-    /// again restarts at Releasing.
+    /// again restarts at Releasing, but not within ReapplyGraceMs from the start of the unlock: the unlock value may apply
+    /// a holding brake that releases under power (Impuls).
     /// </summary>
     private void UpdateInterlockLocked(DateTimeOffset now)
     {
@@ -468,7 +469,9 @@ internal sealed class ControlArbiter
             return;
         }
         // Compared in the topic's float precision, so a feedback of exactly the threshold counts as released.
-        if (known && fb > (float)ti.ReleasedAtOrBelow)
+        var inGrace = interlockPhase is InterlockPhase.Unlocking or InterlockPhase.Done && ti.ReapplyGraceMs > 0
+            && now - unlockSince < TimeSpan.FromMilliseconds(ti.ReapplyGraceMs);
+        if (known && fb > (float)ti.ReleasedAtOrBelow && !inGrace)
         {
             interlockPhase = InterlockPhase.Releasing;
             return;

@@ -88,6 +88,7 @@ public static class ProfileValidator
                 if (!float.IsFinite(c.TractionInterlock.UnlockValue))
                     Fail("commands.tractionInterlock.unlockValue", "must be a finite number");
                 if (c.TractionInterlock.UnlockMs < 0) Fail("commands.tractionInterlock.unlockMs", "must be 0 or more");
+                if (c.TractionInterlock.ReapplyGraceMs < 0) Fail("commands.tractionInterlock.reapplyGraceMs", "must be 0 or more");
             }
             if (c.Doors is not null)
             {

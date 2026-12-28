@@ -1139,11 +1139,11 @@ public class ControlArbiterTests
     private static VehicleProfile BundledImpuls() =>
         new ProfileResolver(ProfileLoader.LoadGeneral(), ProfileLoader.LoadVehicles(null)).ResolveByDesignation("36wed").Effective;
 
-    /// <summary>The Impuls with an unlock step (which its bundled profile no longer has), to test the whole sequence.</summary>
+    /// <summary>The Impuls without its grace period after the unlock, to test the general rules of the sequence.</summary>
     private ControlArbiter CreateImpuls()
     {
         var p = BundledImpuls();
-        p = p with { Commands = p.Commands with { TractionInterlock = p.Commands.TractionInterlock! with { UnlockMs = 500 } } };
+        p = p with { Commands = p.Commands with { TractionInterlock = p.Commands.TractionInterlock! with { ReapplyGraceMs = 0 } } };
         return new(p, t => values.TryGetValue(t, out var v) ? v : null, clock);
     }
 
@@ -1284,35 +1284,57 @@ public class ControlArbiterTests
         Assert.Equal(0.5f, ValueOf(a.Compute(), ImpulsDrive), 4);
     }
 
-    // Measured on the 36WEd, 2026-12-28: at standstill neutral applies the holding brake again within half a second, so
-    // a step back to neutral restarted the sequence for ever and the train never moved.
+    // Measured on the 36WEd and the EN98A, 2026-12-28. Leaving neutral while the air brake still has pressure locks
+    // traction until the handle is back at neutral, but at standstill neutral applies the holding brake (2.3 bar) again
+    // within half a second. The holding brake does not lock traction and releases under power.
+    [Theory]
+    [InlineData(0.0)] // holding brake only
+    [InlineData(0.9)] // 14 s after an emergency brake: the locked departure of the EN98A
+    [InlineData(3.7)]
+    public void Interlock_BundledImpuls_DepartsFromStandstill(double airBrake)
+    {
+        var a = new ControlArbiter(BundledImpuls(), t => values.TryGetValue(t, out var v) ? v : null, clock);
+        double air = airBrake, holding = 2.3;
+        var locked = false;
+        values[ImpulsDrive] = 0f;
+        values[ImpulsBrakeCyl] = (float)Math.Max(air, holding);
+        a.Engage();
+        a.SetTraction(0.5);
+        for (var i = 0; i < 400; i++)
+        {
+            var before = values[ImpulsDrive]!.Value;
+            var written = ValueOf(a.Compute(), ImpulsDrive);
+            if (before == 0f && written > 0f && air > 0.2) locked = true;
+            if (written == 0f) locked = false;
+            values[ImpulsDrive] = written;
+            air = Math.Max(0, air - 0.02);
+            holding = written == 0f ? Math.Min(2.3, holding + 0.5) : Math.Max(0, holding - 0.12);
+            values[ImpulsBrakeCyl] = (float)Math.Max(air, holding);
+            Ms(100);
+        }
+        Assert.Equal(0.5f, values[ImpulsDrive]!.Value, 4);
+        Assert.Equal(0f, values[ImpulsBrakeCyl]);
+        Assert.False(locked, "traction is locked");
+    }
+
+    // Brakes that stay applied after the departure (a driver on the brake valve) do start the sequence again.
     [Fact]
-    public void Interlock_BundledImpuls_ReleasesThenDemand_NeverBackToNeutral()
+    public void Interlock_BundledImpuls_BrakesStillAppliedAfterTheGrace_Restarts()
     {
         var a = new ControlArbiter(BundledImpuls(), t => values.TryGetValue(t, out var v) ? v : null, clock);
         a.Engage();
         a.SetTraction(0.5);
         values[ImpulsBrakeCyl] = 2.3f;
-        for (var i = 0; i < 100; i++)
-        {
-            var written = ValueOf(a.Compute(), ImpulsDrive);
-            values[ImpulsDrive] = written;
-            values[ImpulsBrakeCyl] = written == 0f ? 1.2f : Math.Max(0f, values[ImpulsBrakeCyl]!.Value - 0.1f);
-            Ms(100);
-        }
-        Assert.Equal(0.5f, values[ImpulsDrive]!.Value, 4);
-        Assert.Equal(0f, values[ImpulsBrakeCyl]);
-    }
-
-    [Fact]
-    public void Interlock_BundledImpuls_HandleAtReleaseValue_DemandDirectly()
-    {
-        var a = new ControlArbiter(BundledImpuls(), t => values.TryGetValue(t, out var v) ? v : null, clock);
-        values[ImpulsBrakeCyl] = 0f;
-        values[ImpulsDrive] = 0.001f;
-        a.Engage();
-        a.SetTraction(0.5);
+        Assert.Equal(0.001f, ValueOf(a.Compute(), ImpulsDrive));
+        values[ImpulsBrakeCyl] = 0.05f;
+        Assert.Equal(0f, ValueOf(a.Compute(), ImpulsDrive));
+        values[ImpulsBrakeCyl] = 2.3f; // neutral applied the holding brake
+        Ms(500);
         Assert.Equal(0.5f, ValueOf(a.Compute(), ImpulsDrive), 4);
+        Ms(4400);
+        Assert.Equal(0.5f, ValueOf(a.Compute(), ImpulsDrive), 4);
+        Ms(100);
+        Assert.Equal(0.001f, ValueOf(a.Compute(), ImpulsDrive));
     }
 
     [Fact]

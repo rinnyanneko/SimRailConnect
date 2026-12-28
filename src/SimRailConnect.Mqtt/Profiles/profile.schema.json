@@ -122,7 +122,8 @@
                 "releasedAtOrBelow": { "type": "number", "minimum": 0 },
                 "releaseValue": { "type": "number", "description": "Written while the brakes release (Impuls: traction 0%, 0.001)." },
                 "unlockValue": { "type": "number", "description": "Written once released, to clear a lock (Impuls: neutral, 0)." },
-                "unlockMs": { "type": "integer", "minimum": 0, "default": 500, "description": "How long unlockValue is held before the demand. 0: no unlock step, the demand follows as soon as the brakes are released." }
+                "unlockMs": { "type": "integer", "minimum": 0, "default": 500, "description": "How long unlockValue is held before the demand. 0: no unlock step, the demand follows as soon as the brakes are released." },
+                "reapplyGraceMs": { "type": "integer", "minimum": 0, "default": 0, "description": "From the start of the unlock on, how long feedback above releasedAtOrBelow does not start the sequence over. For vehicles whose unlockValue applies a holding brake that releases under power (Impuls)." }
               }
             }
           ]
