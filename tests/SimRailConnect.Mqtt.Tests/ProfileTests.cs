@@ -473,7 +473,6 @@ public class ProfileTests
     [Theory]
     [InlineData("\"\"", "0.1", "commands.tractionInterlock.feedback")]
     [InlineData("\"physics_output_x/bc\"", "-0.1", "commands.tractionInterlock.releasedAtOrBelow")]
-    [InlineData("\"physics_output_x/bc\"", "0.1, \"unlockMs\": 0", "commands.tractionInterlock.unlockMs")]
     [InlineData("\"physics_output_x/bc\"", "0.1, \"unlockMs\": -5", "commands.tractionInterlock.unlockMs")]
     public void TractionInterlock_Invalid_Rejected(string feedback, string value, string path)
     {

@@ -38,9 +38,9 @@
   },
   "commands": {
     "tractionInterlock": {
-      "$comment": "user procedure 2026-12-12: the brakes release only with drive_handle at traction 0% (0.001), neutral 0 keeps them applied; 0.001 while the brake-cylinder gauge is above 0 locks traction, neutral 0 clears the lock. So: hold 0.001 until the gauge reads 0, then 0 for unlockMs, then the demand. 190202 shows the brake cylinder decaying slowly at 0 and fast after 0.001. 0.1 bar is a conservative, unmeasured threshold; unlockMs 500 unmeasured.",
+      "$comment": "user procedure 2026-12-12 and measured 2026-12-28 (36wed-001, rec-20261228-104401): the brakes release only with drive_handle above 0, neutral 0 applies the holding brake again at standstill. So: hold traction 0% (0.001) until the cylinder is empty, then the demand. unlockMs 0: going back to neutral in between applied the brakes again within 0.5 s and the sequence never ended; traction worked straight from 0.001, and also when applied at 2.3 bar. Traction did lock after it was applied with the parking brake on (the pipe is vented); that is refused through parkingBrakeActive.",
       "feedback": "physics_output_impuls/brakecyl_pressure", "releasedAtOrBelow": 0.1,
-      "releaseValue": 0.001, "unlockValue": 0, "unlockMs": 500
+      "releaseValue": 0.001, "unlockValue": 0, "unlockMs": 0
     },
     "traction": [
       {

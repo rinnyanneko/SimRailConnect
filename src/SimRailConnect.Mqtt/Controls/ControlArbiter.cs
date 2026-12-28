@@ -442,7 +442,7 @@ internal sealed class ControlArbiter
 
     /// <summary>
     /// Advances the traction interlock sequence (Impuls departure): Releasing (write ReleaseValue) while the feedback is
-    /// above the threshold, then Unlocking (write UnlockValue for UnlockMs), then Done (write the demand). Only runs
+    /// above the threshold, then Unlocking (write UnlockValue for UnlockMs, skipped when that is 0), then Done (write the demand). Only runs
     /// while engaged, EB Off, traction demand &gt; 0 and no brake demand; otherwise Idle. Unknown (or NaN) feedback never
     /// blocks: Done. Feedback rising above the threshold again restarts at Releasing.
     /// </summary>
@@ -471,6 +471,9 @@ internal sealed class ControlArbiter
         }
         switch (interlockPhase)
         {
+            case InterlockPhase.Releasing or InterlockPhase.Idle when ti.UnlockMs == 0:
+                interlockPhase = InterlockPhase.Done;
+                break;
             case InterlockPhase.Releasing:
                 interlockPhase = InterlockPhase.Unlocking;
                 unlockSince = now;

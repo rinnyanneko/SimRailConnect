@@ -611,11 +611,9 @@ public class SimRailMqttClientTests
 
         await transport.DeliverAsync(bc, Num(0.05f));
         await TickAsync(client, 3);
-        Assert.Equal(new[] { 0.001f, 0f }, ValuesOf(drive)); // neutral clears the lock, held 500 ms (published once)
-        await TickAsync(client, 4);
-        Assert.Equal(new[] { 0.001f, 0f, 0.5f }, ValuesOf(drive));
-        await TickAsync(client, 3);
-        Assert.Equal(new[] { 0.001f, 0f, 0.5f }, ValuesOf(drive));
+        Assert.Equal(new[] { 0.001f, 0.5f }, ValuesOf(drive)); // released: the demand, without going back to neutral
+        await TickAsync(client, 7);
+        Assert.Equal(new[] { 0.001f, 0.5f }, ValuesOf(drive));
     }
 
     [Fact]

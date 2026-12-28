@@ -176,7 +176,7 @@ public class BundledProfileTests
 
         Assert.Equal(new EmergencyDef("drive_handle", -1.001f), p.Commands.Emergency);
         Assert.Equal("physics_output_impuls/spring_brake_active", p.Readings[ReadingKeys.ParkingBrakeActive].Topic);
-        Assert.Equal(new TractionInterlockDef("physics_output_impuls/brakecyl_pressure", 0.1, 0.001f, 0f, 500), p.Commands.TractionInterlock);
+        Assert.Equal(new TractionInterlockDef("physics_output_impuls/brakecyl_pressure", 0.1, 0.001f, 0f, 0), p.Commands.TractionInterlock);
         Assert.Null(p.Commands.SpeedRegulator);
 
         Assert.Equal(3, p.Commands.EmergencyRecovery.Count);

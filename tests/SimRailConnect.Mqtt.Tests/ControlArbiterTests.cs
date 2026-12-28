@@ -1136,9 +1136,16 @@ public class ControlArbiterTests
     private const string ImpulsBrakeCyl = "physics_output_impuls/brakecyl_pressure";
     private const string ImpulsSpring = "physics_output_impuls/spring_brake_active";
 
-    private ControlArbiter CreateImpuls() =>
-        new(new ProfileResolver(ProfileLoader.LoadGeneral(), ProfileLoader.LoadVehicles(null)).ResolveByDesignation("36wed").Effective,
-            t => values.TryGetValue(t, out var v) ? v : null, clock);
+    private static VehicleProfile BundledImpuls() =>
+        new ProfileResolver(ProfileLoader.LoadGeneral(), ProfileLoader.LoadVehicles(null)).ResolveByDesignation("36wed").Effective;
+
+    /// <summary>The Impuls with an unlock step (which its bundled profile no longer has), to test the whole sequence.</summary>
+    private ControlArbiter CreateImpuls()
+    {
+        var p = BundledImpuls();
+        p = p with { Commands = p.Commands with { TractionInterlock = p.Commands.TractionInterlock! with { UnlockMs = 500 } } };
+        return new(p, t => values.TryGetValue(t, out var v) ? v : null, clock);
+    }
 
     private void Ms(int ms) => clock.Advance(TimeSpan.FromMilliseconds(ms));
 
@@ -1274,6 +1281,37 @@ public class ControlArbiterTests
         Ms(1);
         Assert.Equal(0.5f, ValueOf(a.Compute(), ImpulsDrive), 4);  // Done: the demand
         Ms(1000);
+        Assert.Equal(0.5f, ValueOf(a.Compute(), ImpulsDrive), 4);
+    }
+
+    // Measured on the 36WEd, 2026-12-28: at standstill neutral applies the holding brake again within half a second, so
+    // a step back to neutral restarted the sequence for ever and the train never moved.
+    [Fact]
+    public void Interlock_BundledImpuls_ReleasesThenDemand_NeverBackToNeutral()
+    {
+        var a = new ControlArbiter(BundledImpuls(), t => values.TryGetValue(t, out var v) ? v : null, clock);
+        a.Engage();
+        a.SetTraction(0.5);
+        values[ImpulsBrakeCyl] = 2.3f;
+        for (var i = 0; i < 100; i++)
+        {
+            var written = ValueOf(a.Compute(), ImpulsDrive);
+            values[ImpulsDrive] = written;
+            values[ImpulsBrakeCyl] = written == 0f ? 1.2f : Math.Max(0f, values[ImpulsBrakeCyl]!.Value - 0.1f);
+            Ms(100);
+        }
+        Assert.Equal(0.5f, values[ImpulsDrive]!.Value, 4);
+        Assert.Equal(0f, values[ImpulsBrakeCyl]);
+    }
+
+    [Fact]
+    public void Interlock_BundledImpuls_HandleAtReleaseValue_DemandDirectly()
+    {
+        var a = new ControlArbiter(BundledImpuls(), t => values.TryGetValue(t, out var v) ? v : null, clock);
+        values[ImpulsBrakeCyl] = 0f;
+        values[ImpulsDrive] = 0.001f;
+        a.Engage();
+        a.SetTraction(0.5);
         Assert.Equal(0.5f, ValueOf(a.Compute(), ImpulsDrive), 4);
     }
 

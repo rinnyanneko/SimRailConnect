@@ -94,7 +94,7 @@ public sealed record FeedbackTerm(string Topic, double Weight);
 /// Departure sequence for vehicles that lock traction when it is applied before the brakes are fully released
 /// (Impuls): while <see cref="Feedback"/> is known and above <see cref="ReleasedAtOrBelow"/> the traction handles are
 /// written <see cref="ReleaseValue"/> (releases the brakes); once at or below, <see cref="UnlockValue"/> is written
-/// and held for <see cref="UnlockMs"/> (clears a lock), then the demand. Unknown feedback does not hold traction back.
+/// and held for <see cref="UnlockMs"/> (clears a lock; 0 skips this step), then the demand. Unknown feedback does not hold traction back.
 /// </summary>
 public sealed record TractionInterlockDef(
     string Feedback,
