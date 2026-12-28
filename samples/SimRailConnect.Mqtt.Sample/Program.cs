@@ -68,7 +68,7 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            await Console.Error.WriteLineAsync($"cannot start the client: {ex.GetType().Name}: {ex.Message}");
+            await Console.Error.WriteLineAsync($"cannot start the client: {ex.GetType().Name}: {ex.Message}".AsMemory(), CancellationToken.None);
             return 1;
         }
 
