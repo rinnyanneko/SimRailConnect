@@ -1677,4 +1677,54 @@ public class ControlArbiterTests
         a.SetBrake(0.25); // half of the stepped segment
         Assert.Equal(1f, ValueOf(a.Compute(), MainBrake));
     }
+
+    // CD163, 2026-12-28: connected with the brake applied and steady; "brake 0" held the brake for ever.
+    [Fact]
+    public void UnknownFeedback_ZeroDemandWithoutRunningPosition_ReleasesForLimitedTime()
+    {
+        var a = CreateSharedWithUnknownFeedbackMs();
+        a.Engage();
+        a.SetBrake(0);
+        Assert.Equal(0f, ValueOf(a.Compute(), MainBrake)); // decrease
+        clock.Advance(TimeSpan.FromMilliseconds(1900));
+        Assert.Equal(0f, ValueOf(a.Compute(), MainBrake));
+        clock.Advance(TimeSpan.FromMilliseconds(200));
+        Assert.Equal(1f, ValueOf(a.Compute(), MainBrake)); // no push: the pressure is not changing
+    }
+
+    [Fact]
+    public void UnknownFeedback_ZeroDemand_BecomesKnown_ReleasesFully()
+    {
+        var a = CreateSharedWithUnknownFeedbackMs();
+        a.Engage();
+        a.SetBrake(0);
+        a.Compute();
+        clock.Advance(TimeSpan.FromMilliseconds(1000));
+        values[BrakeCyl] = 2f;
+        for (var i = 0; i < 20; i++)
+        {
+            Assert.Equal(0f, ValueOf(a.Compute(), MainBrake));
+            clock.Advance(TimeSpan.FromMilliseconds(500));
+            values[BrakeCyl] = 2f - 0.09f * i;
+        }
+        values[BrakeCyl] = 0f;
+        Assert.Equal(1f, ValueOf(a.Compute(), MainBrake));
+    }
+
+    [Fact]
+    public void Bundled_SteppedHandles_HandleUnknownFeedback()
+    {
+        foreach (var v in ProfileLoader.LoadVehicles(null))
+        {
+            foreach (var m in v.Commands.Traction.Concat(v.Commands.Brake).Select(s => s.Mapping).OfType<SteppedMapping>())
+                Assert.True(m.UnknownFeedbackMs > 0, $"{v.Id}: a stepped handle would never move after a mid-session connect");
+        }
+    }
+
+    private ControlArbiter CreateSharedWithUnknownFeedbackMs()
+    {
+        var p = Load("stepped-shared.json");
+        var brake = p.Commands.Brake.Select(s => s.Mapping is SteppedMapping m ? s with { Mapping = m with { UnknownFeedbackMs = 2000 } } : s).ToList();
+        return new(p with { Commands = p.Commands with { Brake = brake } }, t => values.TryGetValue(t, out var v) ? v : null, clock);
+    }
 }

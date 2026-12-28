@@ -4,6 +4,7 @@
   "designations": [],
   "topicPrefixes": [],
   "readings": {
+    "speed": { "topic": "trainset/speed", "scale": 1 },
     "nextSignalDistance": { "topic": "trainset/next_signal_distance", "scale": 1 },
     "nextSignalSpeed": { "topic": "trainset/next_signal_speed", "scale": 1 },
     "nextSignalNextSpeed": { "topic": "trainset/next_signal_next_speed", "scale": 1 },

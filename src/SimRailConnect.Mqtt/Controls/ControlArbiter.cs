@@ -28,8 +28,8 @@ internal sealed class ControlArbiter
 
     // Release-stall tracking per stepped handle (see SteppedValueLocked). Cleared when a demand value changes and by Release, EB and Reset.
     private readonly Dictionary<string, ReleaseTrack> releaseTracks = new();
-    // Since when a stepped mapping has been increased without knowing its feedback (UnknownFeedbackMs).
-    private readonly Dictionary<SteppedMapping, DateTimeOffset> unknownSince = new(ReferenceEqualityComparer.Instance);
+    // Since when a stepped mapping has been moved (released or increased) without knowing its feedback (UnknownFeedbackMs).
+    private readonly Dictionary<SteppedMapping, (bool Releasing, DateTimeOffset Since)> unknownSince = new(ReferenceEqualityComparer.Instance);
 
     // Stepped brake handles whose last computed value was Decrease (still releasing, not stalled). While any is, the
     // speed regulator lever is held at stop (R15). Physical state: Engage does not clear it.
@@ -597,16 +597,20 @@ internal sealed class ControlArbiter
         stalled = false;
         var fb = SteppedController.Feedback(s, read);
         var next = SteppedController.Next(s, level, fb);
-        if (level <= 0 || fb is { } known && !double.IsNaN(known))
+        var releasing = level <= 0;
+        if (releasing && s.Released is not null || fb is { } known && !double.IsNaN(known))
         {
             unknownSince.Remove(s);
         }
         else if (s.UnknownFeedbackMs > 0 && level < 1)
         {
-            // A changed demand does not restart the time: a caller that ramps its demand must not run away.
-            var started = time.GetUtcNow();
-            if (!unknownSince.TryAdd(s, started)) started = unknownSince[s];
-            if ((time.GetUtcNow() - started).TotalMilliseconds < s.UnknownFeedbackMs) return s.Increase;
+            // A changed demand does not restart the time (a caller that ramps its demand must not run away); going from
+            // applying to releasing or back does.
+            var now0 = time.GetUtcNow();
+            if (!unknownSince.TryGetValue(s, out var attempt) || attempt.Releasing != releasing)
+                unknownSince[s] = attempt = (releasing, now0);
+            if ((now0 - attempt.Since).TotalMilliseconds < s.UnknownFeedbackMs) return releasing ? s.Decrease : s.Increase;
+            stalled = releasing; // still no value: the feedback is not changing, so there is nothing left to release
         }
         if (level <= 0 && s.Released is not null)
         {

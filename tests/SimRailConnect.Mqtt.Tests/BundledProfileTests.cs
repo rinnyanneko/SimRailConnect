@@ -116,8 +116,8 @@ public class BundledProfileTests
     {
         var p = Effective("163");
         Assert.Equal("163", p.Id);
-        Assert.Equal("physics_output_163/speedometer", p.Readings[ReadingKeys.Speed].Topic);
-        Assert.Equal(1, p.Readings[ReadingKeys.Speed].Resolution);
+        // Not the integer cab gauge: it is only pushed when it changes, and integrating it was up to 5.6 m off in 90 m.
+        Assert.Equal("trainset/speed", p.Readings[ReadingKeys.Speed].Topic);
         Assert.Equal("physics_output_163/brakecyl_pressure", p.Readings[ReadingKeys.BrakeCylinder].Topic);
         Assert.Equal("physics_output_163/pipe_pressure", p.Readings[ReadingKeys.BrakePipe].Topic);
         Assert.Equal("physics_output_general/speed_ctrl_status", p.Readings[ReadingKeys.SpeedRegulatorActive].Topic);
@@ -208,6 +208,10 @@ public class BundledProfileTests
     [InlineData("EN76-006", "elf")]
     [InlineData("EN96-001", "elf")]
     public void Bundled_DesignationResolves(string designation, string id) => Assert.Equal(id, Effective(designation).Id);
+
+    [Fact]
+    public void General_ReadsTheTrainSpeed_ForVehiclesWithoutAProfile() =>
+        Assert.Equal("trainset/speed", ProfileLoader.LoadGeneral().Readings[ReadingKeys.Speed].Topic);
 
     [Fact]
     public void Bundled_EveryVehicleHasSpeedTractionBrakeAndEmergency()

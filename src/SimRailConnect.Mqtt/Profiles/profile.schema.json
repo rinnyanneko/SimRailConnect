@@ -286,7 +286,7 @@
             "feedbackMax": { "type": "number", "exclusiveMinimum": 0 },
             "deadband": { "type": "number", "minimum": 0 },
             "releaseStallMs": { "$ref": "#/$defs/positiveMs", "default": 3000, "description": "While releasing (writing decrease): if the feedback has not fallen by more than deadband within this time, write hold once and stop until the demand changes." },
-            "unknownFeedbackMs": { "type": "integer", "minimum": 0, "default": 0, "description": "While the feedback is unknown, a demand between 0 and 1 writes increase for at most this long, then hold. The game does not repeat unchanged values, so after connecting to a running session the feedback of a standing train is unknown until the handle moves it. 0: hold at once." },
+            "unknownFeedbackMs": { "type": "integer", "minimum": 0, "default": 0, "description": "While the feedback is unknown, a demand between 0 and 1 writes increase (demand 0: decrease) for at most this long, then hold. The game does not repeat unchanged values, so after connecting to a running session the feedback of a standing train is unknown until the handle moves it. 0: hold at once." },
             "released": { "type": ["number", "null"], "description": "Running / neutral position written at demand 0, whatever the feedback says. Omit it when hold is also the running position: demand 0 then writes decrease until the feedback is near 0, and hold after that." }
           },
           "required": ["kind", "decrease", "hold", "increase", "feedback", "feedbackMax", "deadband"],
