@@ -219,6 +219,36 @@ public class SimRailMqttClientTests
     }
 
     [Fact]
+    public async Task UnknownDesignation_FallsBackToCatalogPrefix()
+    {
+        // The designation arrives before the first catalog with inputs and no profile lists it (e.g. a new variant).
+        ReplyCatalog(n => n == 1 ? [] : ["physics_input_testshared/main_brake"]);
+        await using var client = NewClient();
+        await client.StartAsync(CancellationToken.None);
+        await transport.DeliverAsync("physics_output_test/speed", Num(10));
+        await transport.DeliverAsync(Designation, Str("SOMETHING-NEW"));
+
+        await WaitUntil(() => client.Current.Connection == ConnectionState.Ready);
+        Assert.Equal("test-stepped-shared", client.Current.ProfileId);
+        Assert.True(client.Current.IsProfileKnown);
+        Assert.Equal("SOMETHING-NEW", client.Current.VehicleDesignation);
+        Assert.Equal(36, client.Current.SpeedKmh!.Value, 3); // values pushed before the pick are kept
+    }
+
+    [Fact]
+    public async Task UnknownDesignation_UnknownPrefix_StaysGeneral()
+    {
+        ReplyCatalog(n => n == 1 ? [] : ["physics_input_somethingelse/main_brake"]);
+        await using var client = NewClient();
+        await client.StartAsync(CancellationToken.None);
+        await transport.DeliverAsync(Designation, Str("SOMETHING-NEW"));
+
+        await WaitUntil(() => client.Current.Connection == ConnectionState.Ready);
+        Assert.Equal("general", client.Current.ProfileId);
+        Assert.False(client.Current.IsProfileKnown);
+    }
+
+    [Fact]
     public async Task ActiveProfile_ByCatalogPrefix_ReturnsSelectedProfile()
     {
         ReplyCatalog(_ => ["physics_input_testshared/main_brake"]);

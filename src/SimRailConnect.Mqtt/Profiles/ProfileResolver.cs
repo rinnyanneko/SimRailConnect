@@ -14,18 +14,25 @@ public sealed class ProfileResolver(VehicleProfile general, IReadOnlyList<Vehicl
     private readonly VehicleProfile general = general ?? throw new ArgumentNullException(nameof(general));
     private readonly IReadOnlyList<VehicleProfile> vehicles = vehicles ?? throw new ArgumentNullException(nameof(vehicles));
 
-    /// <summary>Resolves by the value of trainset/vehicle_designation. Unknown designations yield the general profile.</summary>
+    /// <summary>
+    /// Resolves by the value of trainset/vehicle_designation. The game pushes either the type ("163", "36wed") or the
+    /// type with the vehicle number ("EN76-022"), so a profile matches on the exact value first and then on the type
+    /// followed by a separator. Unknown designations yield the general profile.
+    /// </summary>
     public ResolvedProfile ResolveByDesignation(string designation)
     {
         ArgumentNullException.ThrowIfNull(designation);
         var key = designation.Trim();
-        foreach (var vehicle in vehicles)
-        {
-            if (vehicle.Designations.Any(d => string.Equals(d, key, StringComparison.OrdinalIgnoreCase)))
-                return new ResolvedProfile(Merge(general, vehicle), true);
-        }
-        return new ResolvedProfile(general, false);
+        var match = vehicles.FirstOrDefault(v => v.Designations.Any(d => string.Equals(d, key, StringComparison.OrdinalIgnoreCase)))
+            ?? vehicles.FirstOrDefault(v => v.Designations.Any(d => IsNumberedVehicleOf(d, key)));
+        return match is null ? new ResolvedProfile(general, false) : new ResolvedProfile(Merge(general, match), true);
     }
+
+    /// <summary>True for "EN76-022" or "EN76_022" with type "EN76", but not for "EN760" or "EN76A-001".</summary>
+    private static bool IsNumberedVehicleOf(string type, string designation) =>
+        designation.Length > type.Length
+        && designation.StartsWith(type, StringComparison.OrdinalIgnoreCase)
+        && !char.IsLetterOrDigit(designation[type.Length]);
 
     /// <summary>
     /// Resolves by topic prefixes seen in the catalog (Inputs and Outputs).

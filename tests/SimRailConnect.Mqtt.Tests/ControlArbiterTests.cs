@@ -1522,4 +1522,63 @@ public class ControlArbiterTests
         Ms(500);
         Assert.Equal(0.5f, ValueOf(a.Compute(), ImpulsDrive), 4);
     }
+
+    // ---- stepped handles with a running position ("released") ----
+
+    [Fact]
+    public void Released_BrakeZero_WritesRunningPositionUntilNextDemand()
+    {
+        var a = Create("stepped-released.json");
+        values[BrakeCyl] = 2f;
+        a.Engage();
+        a.SetBrake(0.2);
+        Assert.Equal(2f, ValueOf(a.Compute(), MainBrake)); // decrease
+        a.SetBrake(0);
+        Assert.Equal(1f, ValueOf(a.Compute(), MainBrake));
+        values[BrakeCyl] = 0f;
+        Assert.Equal(1f, ValueOf(a.Compute(), MainBrake)); // stays at running, never laps at hold
+    }
+
+    [Fact]
+    public void Released_Release_KeepsAnAppliedBrakeAtHold()
+    {
+        var a = Create("stepped-released.json");
+        values[BrakeCyl] = 2f;
+        a.Engage();
+        a.SetBrake(0.5);
+        Assert.Equal(3f, ValueOf(a.Release().Item2, MainBrake));
+        a.Engage();
+        a.SetBrake(0);
+        Assert.Equal(1f, ValueOf(a.Release().Item2, MainBrake));
+        a.Engage(); // no brake demand of ours: do not drop a brake the driver applied
+        Assert.Equal(3f, ValueOf(a.Release().Item2, MainBrake));
+    }
+
+    [Fact]
+    public void Released_AutoReleaseAfterEmergency_WritesRunningPositionOnce()
+    {
+        var a = Create("stepped-released.json");
+        values[BrakeCyl] = 3f;
+        a.EmergencyOn();
+        a.BeginEmergencyRelease();
+        a.CompleteEmergencyRelease(true);
+        Assert.Equal(1f, ValueOf(a.Compute(), MainBrake));
+        Assert.Empty(a.Compute());
+    }
+
+    [Fact]
+    public void Released_TractionZeroOrBraking_WritesNeutral()
+    {
+        var a = Create("stepped-released.json");
+        values["physics_output_test/tractive_force"] = 100f;
+        a.Engage();
+        a.SetTraction(0.5);
+        Assert.Equal(6f, ValueOf(a.Compute(), DriveHandle)); // increase
+        a.SetTraction(0);
+        Assert.Equal(3f, ValueOf(a.Compute(), DriveHandle));
+        a.SetTraction(0.5);
+        a.SetBrake(0.5);
+        Assert.Equal(3f, ValueOf(a.Compute(), DriveHandle)); // braking cuts traction at once
+        Assert.Equal(3f, ValueOf(a.EmergencyOn().Item2, DriveHandle));
+    }
 }

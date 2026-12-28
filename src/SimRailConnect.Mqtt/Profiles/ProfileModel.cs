@@ -70,6 +70,8 @@ public enum PositionRounding
 /// Self-centering handle driven in closed loop against feedback topics. While releasing (writing
 /// <see cref="Decrease"/>), if the feedback has not fallen by more than <see cref="Deadband"/> within
 /// <see cref="ReleaseStallMs"/>, the controller writes <see cref="Hold"/> once and stops until the demand changes.
+/// <see cref="Released"/> is for handles with a separate running (or neutral) position: demand 0 writes it directly,
+/// without looking at the feedback. Without it, demand 0 writes Decrease until the feedback is near 0 and then Hold.
 /// </summary>
 public sealed record SteppedMapping(
     float Decrease,
@@ -78,7 +80,8 @@ public sealed record SteppedMapping(
     IReadOnlyList<FeedbackTerm> Feedback,
     double FeedbackMax,
     double Deadband,
-    int ReleaseStallMs = 3000) : HandleMapping;
+    int ReleaseStallMs = 3000,
+    float? Released = null) : HandleMapping;
 
 /// <summary>One weighted term of a stepped handle's feedback.</summary>
 public sealed record FeedbackTerm(string Topic, double Weight);

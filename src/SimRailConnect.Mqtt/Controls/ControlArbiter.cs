@@ -120,6 +120,7 @@ internal sealed class ControlArbiter
             // A shared handle is only returned to zero traction when we are driving it with traction right now;
             // when it is braking (or we never drove it) it stays where it is: release must not drop the brake.
             var drivingTraction = tractionDemand is not null && brakeDemand is not > 0;
+            var lastBrakeDemand = brakeDemand;
             engaged = false;
             tractionDemand = null;
             brakeDemand = null;
@@ -147,7 +148,9 @@ internal sealed class ControlArbiter
             {
                 if (seg.Mapping is not SteppedMapping s) continue;
                 if (!done.Add(seg.Handle)) continue;
-                writes.Add(Write(seg.Handle, s.Hold));
+                // A handle we had fully released stays at its running position; Hold would lap the brake pipe.
+                var releasedByUs = lastBrakeDemand is { } bd && SegmentLevel(seg, bd) <= 0;
+                writes.Add(Write(seg.Handle, releasedByUs ? s.Released ?? s.Hold : s.Hold));
             }
             AddRegulatorStopLocked(writes);
             return (ControlResult.Ok, writes);
@@ -585,6 +588,12 @@ internal sealed class ControlArbiter
         stalled = false;
         var fb = SteppedController.Feedback(s, read);
         var next = SteppedController.Next(s, level, fb);
+        if (level <= 0 && s.Released is not null)
+        {
+            // The running position is stable: nothing to regulate and nothing to stall.
+            releaseTracks.Remove(handle);
+            return next;
+        }
         var target = Math.Clamp(level, 0, 1) * s.FeedbackMax;
         releaseTracks.TryGetValue(handle, out var track);
         if (track is not null && track.Target != target)
@@ -624,10 +633,16 @@ internal sealed class ControlArbiter
         return next;
     }
 
-    /// <summary>Records whether a stepped brake handle is still releasing (its computed value is Decrease).</summary>
+    /// <summary>
+    /// Records whether a stepped brake handle is still releasing: its computed value is Decrease, or its running
+    /// position while the feedback is not near 0 yet.
+    /// </summary>
     private void TrackReleasingLocked(string handle, SteppedMapping s, float? value)
     {
-        if (value == s.Decrease) releasingBrakes.Add(handle);
+        var releasing = s.Released is not null && value == s.Released
+            ? !(SteppedController.Feedback(s, read) <= s.Deadband + FloatSlack)
+            : value == s.Decrease;
+        if (releasing) releasingBrakes.Add(handle);
         else releasingBrakes.Remove(handle);
     }
 
@@ -641,6 +656,13 @@ internal sealed class ControlArbiter
         {
             if (seg.Mapping is not SteppedMapping s || !done.Add(seg.Handle)) continue;
             if (skip is not null && skip.Contains(seg.Handle)) continue;
+            if (s.Released is { } released)
+            {
+                // One write to the running position releases the brake; there is nothing to stop afterwards.
+                TrackReleasingLocked(seg.Handle, s, released);
+                writes.Add(Write(seg.Handle, released));
+                continue;
+            }
             var fb = SteppedController.Feedback(s, read);
             if (fb is { } f && f <= s.Deadband + FloatSlack)
             {

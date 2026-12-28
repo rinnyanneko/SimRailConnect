@@ -567,7 +567,12 @@ public sealed class SimRailMqttClient : IAsyncDisposable
             if (!retry)
             {
                 catalogHasInputs = true;
-                if (profile is null && resolver.ResolveByCatalog(catalog!) is { } resolved) SelectProfileLocked(resolved);
+                // No profile lists the designation (e.g. a new variant): the topics the vehicle uses still identify it.
+                if (profile is not { IsKnown: true } && resolver.ResolveByCatalog(catalog!) is { } resolved)
+                {
+                    if (profile is null) SelectProfileLocked(resolved);
+                    else if (resolved.IsKnown) SwapProfileLocked(resolved);
+                }
                 if (profile is not null) connection = ConnectionState.Ready;
             }
             snap = RebuildLocked();

@@ -1,0 +1,37 @@
+{
+  "$schema": "../../../src/SimRailConnect.Mqtt/Profiles/profile.schema.json",
+  "id": "test-stepped-released",
+  "designations": ["TESTREL"],
+  "topicPrefixes": [],
+  "readings": {},
+  "handles": {
+    "drive_handle": { "topic": "physics_input_test/drive_handle", "runningValue": 3 },
+    "main_brake": { "topic": "physics_input_test/main_brake", "runningValue": 1 }
+  },
+  "commands": {
+    "traction": [
+      {
+        "handle": "drive_handle", "from": 0, "to": 1,
+        "mapping": {
+          "kind": "stepped", "decrease": 4, "hold": 5, "increase": 6, "released": 3,
+          "feedback": [ { "topic": "physics_output_test/tractive_force", "weight": 1 } ],
+          "feedbackMax": 300, "deadband": 5
+        }
+      }
+    ],
+    "brake": [
+      {
+        "handle": "main_brake", "from": 0, "to": 1,
+        "mapping": {
+          "kind": "stepped", "decrease": 2, "hold": 3, "increase": 4, "released": 1,
+          "feedback": [ { "topic": "physics_output_test/brakecyl_pressure", "weight": 1 } ],
+          "feedbackMax": 3.8, "deadband": 0.1
+        }
+      }
+    ],
+    "emergency": { "handle": "main_brake", "value": 5 },
+    "emergencyRecovery": [],
+    "direction": null,
+    "doors": null
+  }
+}

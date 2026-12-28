@@ -94,6 +94,20 @@ public class HandleMappingTests
         Assert.Equal(5f, SteppedController.Next(Stepped(new FeedbackTerm("a", 1)), level, feedback));
     }
 
+    [Theory]
+    [InlineData(0.0, 3.0)]
+    [InlineData(0.0, 0.0)]
+    [InlineData(0.0, null)]
+    [InlineData(-0.5, 3.0)]
+    public void Stepped_ZeroLevel_WritesReleased(double level, double? feedback)
+    {
+        // A handle with a running position goes there at demand 0, whatever the feedback says.
+        var m = Stepped(new FeedbackTerm("a", 1)) with { Released = 1 };
+        Assert.Equal(1f, SteppedController.Next(m, level, feedback));
+        Assert.Equal(3f, SteppedController.Next(m, 0.5, 3.0)); // partial release still uses Decrease
+        Assert.Equal(5f, SteppedController.Next(m, 1, 3.0));
+    }
+
     [Fact]
     public void Stepped_FeedbackWeighted()
     {

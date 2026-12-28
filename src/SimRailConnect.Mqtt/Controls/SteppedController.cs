@@ -30,7 +30,8 @@ internal static class SteppedController
 
     /// <summary>
     /// Returns the handle value to write: Increase whenever level &gt;= 1 (full level is not regulated: the real maximum
-    /// may lie above FeedbackMax, and regulating around it hunts); otherwise Hold when feedback is unknown (null or NaN)
+    /// may lie above FeedbackMax, and regulating around it hunts); Released (when the handle has one) whenever
+    /// level &lt;= 0; otherwise Hold when feedback is unknown (null or NaN)
     /// or within the deadband of level * FeedbackMax (level clamped to [0, 1]); Increase when below the target;
     /// otherwise Decrease.
     /// </summary>
@@ -38,6 +39,7 @@ internal static class SteppedController
     {
         ArgumentNullException.ThrowIfNull(m);
         if (level >= 1) return m.Increase;
+        if (level <= 0 && m.Released is { } released) return released;
         if (feedback is null || double.IsNaN(feedback.Value)) return m.Hold;
         var target = Math.Clamp(level, 0, 1) * m.FeedbackMax;
         var fb = feedback.Value;

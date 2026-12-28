@@ -2,6 +2,7 @@
 // Copyright (c) 2026 rinnyanneko
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using SimRailConnect.Mqtt.Profiles;
 
@@ -226,6 +227,40 @@ public class ProfileTests
         Assert.Same(general, resolved.Effective);
     }
 
+    private static VehicleProfile Vehicle(string id, params string[] designations) =>
+        new(id, designations, [], new Dictionary<string, ReadingMap>(), new Dictionary<string, HandleDef>(), CommandMap.Empty);
+
+    [Theory]
+    [InlineData("EN76-022")] // pushed by the game for an Elf (recorded 2026-12-12)
+    [InlineData("en76-022")]
+    [InlineData("EN76_022")]
+    [InlineData("EN76 Variant")]
+    [InlineData("EN76")]
+    public void ResolveByDesignation_AcceptsVehicleNumber(string designation)
+    {
+        var resolver = new ProfileResolver(ProfileLoader.LoadGeneral(), [Vehicle("other", "EN7"), Vehicle("elf", "EN76")]);
+        Assert.Equal("elf", resolver.ResolveByDesignation(designation).Effective.Id);
+    }
+
+    [Theory]
+    [InlineData("EN760")]
+    [InlineData("EN76A-001")]
+    [InlineData("xEN76-022")]
+    [InlineData("-022")]
+    public void ResolveByDesignation_OtherTypeIsNotAVehicleNumber(string designation)
+    {
+        var resolver = new ProfileResolver(ProfileLoader.LoadGeneral(), [Vehicle("elf", "EN76")]);
+        Assert.False(resolver.ResolveByDesignation(designation).IsKnown);
+    }
+
+    [Fact]
+    public void ResolveByDesignation_ExactMatchWinsOverVehicleNumber()
+    {
+        var resolver = new ProfileResolver(ProfileLoader.LoadGeneral(), [Vehicle("type", "X1"), Vehicle("single", "X1-007")]);
+        Assert.Equal("single", resolver.ResolveByDesignation("X1-007").Effective.Id);
+        Assert.Equal("type", resolver.ResolveByDesignation("X1-008").Effective.Id);
+    }
+
     [Fact]
     public void ResolveByCatalog_UsesPrefixes()
     {
@@ -250,6 +285,14 @@ public class ProfileTests
     {
         var resolver = new ProfileResolver(ProfileLoader.LoadGeneral(), [LoadTestProfile("stepped-shared.json")]);
         Assert.Null(resolver.ResolveByCatalog(Fixtures.LoadCatalog("cd163-session-start.jsonl")));
+    }
+
+    [Fact]
+    public void Stepped_Released_Loads()
+    {
+        var mapping = Assert.IsType<SteppedMapping>(LoadTestProfile("stepped-released.json").Commands.Brake[0].Mapping);
+        Assert.Equal(1f, mapping.Released);
+        Assert.Null(Assert.IsType<SteppedMapping>(LoadTestProfile("valid/stepped-shared.json").Commands.Brake[0].Mapping).Released);
     }
 
     private const string RegulatorFile = "valid/regulator.json";
