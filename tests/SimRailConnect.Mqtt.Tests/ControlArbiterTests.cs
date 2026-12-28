@@ -1814,6 +1814,99 @@ public class ControlArbiterTests
         Assert.Equal(13f, ValueOf(a.Compute(), handle));
     }
 
+    [Fact]
+    public void BundledElf_CountsTheElectricBrakeAsBraking()
+    {
+        const string handle = "physics_input_general/drive_handle";
+        const string power = "physics_output_elf_34we/motor1_actual_power_pct";
+        const string cylinder = "physics_output_elf_34we/brake_cylinder1_pressure";
+        values[power] = 0f;
+        values[cylinder] = 0f;
+        var a = CreateBundled("EN96-001");
+        a.Engage();
+        a.SetBrake(0.4);
+        Assert.Equal(2f, ValueOf(a.Compute(), handle)); // more brake
+        values[power] = -0.4f; // at speed the motors brake and the cylinder stays empty
+        Assert.Equal(3f, ValueOf(a.Compute(), handle)); // hold
+        values[power] = -0.9f;
+        Assert.Equal(4f, ValueOf(a.Compute(), handle)); // less brake
+        values[power] = 0f; // almost stopped: the air brake takes over
+        values[cylinder] = 1.37f;
+        Assert.Equal(3f, ValueOf(a.Compute(), handle));
+    }
+
+    private const string ElfHandle = "physics_input_general/drive_handle";
+    private const string ElfPower = "physics_output_elf_34we/motor1_actual_power_pct";
+    private const string ElfCylinder = "physics_output_elf_34we/brake_cylinder1_pressure";
+
+    [Fact]
+    public void SharedSteppedHandle_BothDemandsZero_ReleasesTheBrakeFirst()
+    {
+        values[ElfPower] = -0.4f; // braking at speed
+        values[ElfCylinder] = 0f;
+        var a = CreateBundled("EN76-006");
+        a.Engage();
+        a.SetTraction(0);
+        a.SetBrake(0.4);
+        Assert.Equal(3f, ValueOf(a.Compute(), ElfHandle));
+        a.SetBrake(0);
+        Assert.Equal(4f, ValueOf(a.Compute(), ElfHandle)); // 3 would keep the brake as it is
+        values[ElfPower] = -0.04f;
+        Assert.Equal(4f, ValueOf(a.Compute(), ElfHandle)); // nor may the last few percent stay on
+        values[ElfPower] = 0f;
+        Assert.Equal(3f, ValueOf(a.Compute(), ElfHandle)); // released: back to neutral
+    }
+
+    [Fact]
+    public void SharedSteppedHandle_TractionCut_GoesStraightToNeutral()
+    {
+        values[ElfPower] = 0.6f;
+        values[ElfCylinder] = 0f;
+        var a = CreateBundled("EN76-006");
+        a.Engage();
+        a.SetBrake(0);
+        a.SetTraction(0);
+        Assert.Equal(3f, ValueOf(a.Compute(), ElfHandle)); // 4 would hold the power
+    }
+
+    [Fact]
+    public void SharedSteppedHandle_HoldingBrake_StallsAndReturnsToNeutral()
+    {
+        values[ElfPower] = 0f;
+        values[ElfCylinder] = 2.3f; // kept at standstill until traction is applied
+        var a = CreateBundled("EN76-006");
+        a.Engage();
+        a.SetTraction(0);
+        a.SetBrake(0);
+        Assert.Equal(4f, ValueOf(a.Compute(), ElfHandle));
+        Ms(3100);
+        Assert.Equal(3f, ValueOf(a.Compute(), ElfHandle));
+        Ms(5000);
+        Assert.Equal(3f, ValueOf(a.Compute(), ElfHandle));
+    }
+
+    [Fact]
+    public void SharedSteppedHandle_BrakeZeroUnderPower_NeverApplies()
+    {
+        values[ElfPower] = 0.6f; // the driver's own traction: the brake feedback is negative
+        values[ElfCylinder] = 0f;
+        var a = CreateBundled("EN76-006");
+        a.Engage();
+        a.SetBrake(0);
+        Assert.Equal(3f, ValueOf(a.Compute(), ElfHandle));
+    }
+
+    [Fact]
+    public void SharedSteppedHandle_OnlyTractionZero_LeavesTheBrakeAlone()
+    {
+        values[ElfPower] = -0.35f;
+        values[ElfCylinder] = 0f;
+        var a = CreateBundled("EN76-006");
+        a.Engage();
+        a.SetTraction(0); // no brake command given: the driver's brake is not released
+        Assert.Equal(3f, ValueOf(a.Compute(), ElfHandle));
+    }
+
     private ControlArbiter CreateBundled(string designation)
     {
         var p = new ProfileResolver(ProfileLoader.LoadGeneral(), ProfileLoader.LoadVehicles(null)).ResolveByDesignation(designation).Effective;

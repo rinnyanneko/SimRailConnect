@@ -27,7 +27,8 @@ internal sealed class ControlArbiter
     private bool autoRelease;
 
     // Release-stall tracking per stepped handle (see SteppedValueLocked). Cleared when a demand value changes and by Release, EB and Reset.
-    private readonly Dictionary<string, ReleaseTrack> releaseTracks = new();
+    // Per mapping, not per handle: on a shared handle the traction must not clear what the brake has tracked.
+    private readonly Dictionary<SteppedMapping, ReleaseTrack> releaseTracks = new(ReferenceEqualityComparer.Instance);
     // Since when a stepped mapping has been moved (released or increased) without knowing its feedback (UnknownFeedbackMs).
     private readonly Dictionary<SteppedMapping, (bool Releasing, DateTimeOffset Since)> unknownSince = new(ReferenceEqualityComparer.Instance);
 
@@ -551,6 +552,8 @@ internal sealed class ControlArbiter
         {
             // Shared handle: any brake demand wins over traction.
             if (braking) Add(b, SegmentLevel(b, brakeDemand!.Value));
+            else if (tractionDemand is <= 0 && brakeDemand is not null && SharedReleaseLocked(handle, b) is { } release)
+                writes.Add(Write(handle, release));
             else if (tractionDemand is { } td) AddTraction(t, td);
             else if (brakeDemand is { } bd) Add(b, SegmentLevel(b, bd));
         }
@@ -585,7 +588,7 @@ internal sealed class ControlArbiter
         {
             if (seg.Mapping is SteppedMapping s)
             {
-                var v = SteppedValueLocked(handle, s, level, out _);
+                var v = SteppedValueLocked(s, level, out _);
                 if (ReferenceEquals(seg, b)) TrackReleasingLocked(handle, s, v);
                 if (v is { } value) writes.Add(Write(handle, value));
             }
@@ -597,12 +600,28 @@ internal sealed class ControlArbiter
     }
 
     /// <summary>
+    /// Both demands of a shared handle are 0: Decrease while its stepped brake is still applied, or null once it is
+    /// released (or stalled at a holding pressure) and the handle can go to the neutral position of the traction, which
+    /// on some vehicles keeps the brake as it is (Elf).
+    /// </summary>
+    private float? SharedReleaseLocked(string handle, HandleSegment brake)
+    {
+        if (brake.Mapping is not SteppedMapping { Released: null } s) return null;
+        var v = SteppedValueLocked(s, 0, out var stalled);
+        // Inside the deadband the regulation would hold; here the rest has to come off too.
+        var applied = v == s.Decrease || (v is not null && SteppedController.Feedback(s, read) > FloatSlack);
+        float? release = applied && !stalled ? s.Decrease : null;
+        TrackReleasingLocked(handle, s, release);
+        return release;
+    }
+
+    /// <summary>
     /// The closed-loop value for a stepped handle, with the release stall stop: while it writes Decrease and the
     /// feedback has not fallen by more than the deadband within ReleaseStallMs, it writes Hold once and then nothing
     /// (null) until a changed demand or another command clears the tracking, or the target changes. <paramref name="stalled"/> is true from the
     /// stall on. Some vehicles never release below a holding pressure (CD163 in automatic mode keeps ~1.9 bar).
     /// </summary>
-    private float? SteppedValueLocked(string handle, SteppedMapping s, double level, out bool stalled)
+    private float? SteppedValueLocked(SteppedMapping s, double level, out bool stalled)
     {
         stalled = false;
         var fb = SteppedController.Feedback(s, read);
@@ -625,14 +644,14 @@ internal sealed class ControlArbiter
         if (level <= 0 && s.Released is not null)
         {
             // The running position is stable: nothing to regulate and nothing to stall.
-            releaseTracks.Remove(handle);
+            releaseTracks.Remove(s);
             return next;
         }
         var target = Math.Clamp(level, 0, 1) * s.FeedbackMax;
-        releaseTracks.TryGetValue(handle, out var track);
+        releaseTracks.TryGetValue(s, out var track);
         if (track is not null && track.Target != target)
         {
-            releaseTracks.Remove(handle);
+            releaseTracks.Remove(s);
             track = null;
         }
         if (track is { Stalled: true })
@@ -642,14 +661,14 @@ internal sealed class ControlArbiter
         }
         if (next != s.Decrease || fb is not { } f)
         {
-            releaseTracks.Remove(handle);
+            releaseTracks.Remove(s);
             return next;
         }
 
         var now = time.GetUtcNow();
         if (track is null)
         {
-            releaseTracks[handle] = new ReleaseTrack(target, f, now);
+            releaseTracks[s] = new ReleaseTrack(target, f, now);
             return next;
         }
         if (track.Reference - f > s.Deadband)
@@ -705,7 +724,7 @@ internal sealed class ControlArbiter
                 continue;
             }
             // A stalled release writes Hold once and counts as done: the auto-release ends.
-            var v = SteppedValueLocked(seg.Handle, s, 0, out var stalled);
+            var v = SteppedValueLocked(s, 0, out var stalled);
             TrackReleasingLocked(seg.Handle, s, v);
             if (v is { } value) writes.Add(Write(seg.Handle, value));
             if (!stalled) allDone = false;

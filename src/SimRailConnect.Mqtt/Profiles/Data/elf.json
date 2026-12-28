@@ -1,6 +1,6 @@
 {
   "$schema": "../profile.schema.json",
-  "$comment": "Elf: EN76 and EN96 (class elf_34we). Designation 'EN76-006' measured 2026-12-28 (single player, EN76-006, rec-20261228-103502); EN96: vehicle name from the train list of the game (2026-12-28). One master controller for traction and brakes. At standstill the vehicle keeps about 2.3 bar in the cylinder until traction is applied.",
+  "$comment": "Elf: EN76 and EN96 (class elf_34we). Designation 'EN76-006' measured 2026-12-28 (single player, EN76-006, rec-20261228-103502), 'EN96-001' (rec-20261228-115311) the same day. One master controller for traction and brakes. At standstill the vehicle keeps about 2.3 bar in the cylinder until traction is applied.",
   "id": "elf",
   "designations": ["EN76", "EN96"],
   "topicPrefixes": ["physics_input_elf_34we/", "physics_output_elf_34we/"],
@@ -66,25 +66,30 @@
     ],
     "brake": [
       {
-        "$comment": "service brake on the same handle, regulated on the brake cylinder.",
+        "$comment": "service brake on the same handle, regulated on the electric brake plus the brake cylinder.",
         "handle": "drive_handle",
         "from": 0,
         "to": 1,
         "mapping": {
           "kind": "stepped",
-          "$comment": "4 less, 3 hold, 2 more, measured 2026-12-28 (single player, EN76-006, rec-20261228-103502). feedbackMax: 3.42 bar at full service. A full demand stays at 2, position 1 (full brake) is not used.",
+          "$comment": "4 less, 3 hold, 2 more, measured 2026-12-28 (single player, EN76-006, rec-20261228-103502). The feedback is the share of full braking: at speed the motors brake alone and the cylinder stays empty, below about 8 km/h the cylinder takes over (measured 2026-12-28, single player, EN96-001, rec-20261228-115311). A full demand stays at 2, position 1 (full brake) is not used.",
           "decrease": 4,
           "hold": 3,
           "increase": 2,
           "feedback": [
             {
-              "$comment": "brake cylinder 1 pressure, bar.",
+              "$comment": "motor power, negative while the motors brake: -1 is full electric braking.",
+              "topic": "physics_output_elf_34we/motor1_actual_power_pct",
+              "weight": -1
+            },
+            {
+              "$comment": "brake cylinder 1 pressure, bar; 3.42 at full service, measured 2026-12-28 (single player, EN76-006, rec-20261228-103502).",
               "topic": "physics_output_elf_34we/brake_cylinder1_pressure",
-              "weight": 1
+              "weight": 0.2924
             }
           ],
-          "feedbackMax": 3.4,
-          "deadband": 0.2,
+          "feedbackMax": 1,
+          "deadband": 0.05,
           "unknownFeedbackMs": 2000
         }
       }

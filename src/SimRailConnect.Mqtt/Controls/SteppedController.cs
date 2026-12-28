@@ -32,8 +32,8 @@ internal static class SteppedController
     /// Returns the handle value to write: Increase whenever level &gt;= 1 (full level is not regulated: the real maximum
     /// may lie above FeedbackMax, and regulating around it hunts); Released (when the handle has one) whenever
     /// level &lt;= 0; otherwise Hold when feedback is unknown (null or NaN)
-    /// or within the deadband of level * FeedbackMax (level clamped to [0, 1]); Increase when below the target;
-    /// otherwise Decrease.
+    /// or within the deadband of level * FeedbackMax (level clamped to [0, 1]); Increase when below the target, but never
+    /// at level &lt;= 0 (Hold: the feedback of a shared handle is negative under power); otherwise Decrease.
     /// </summary>
     public static float Next(SteppedMapping m, double level, double? feedback)
     {
@@ -44,6 +44,7 @@ internal static class SteppedController
         var target = Math.Clamp(level, 0, 1) * m.FeedbackMax;
         var fb = feedback.Value;
         if (Math.Abs(target - fb) <= m.Deadband) return m.Hold;
-        return fb < target ? m.Increase : m.Decrease;
+        if (fb < target) return level <= 0 ? m.Hold : m.Increase;
+        return m.Decrease;
     }
 }
