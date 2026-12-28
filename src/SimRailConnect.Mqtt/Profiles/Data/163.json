@@ -67,6 +67,12 @@
         "handle": "main_brake", "value": 4
       }
     ],
+    "direction": {
+      "$comment": "direction lever, measured 2026-12-28 (single player, 163_021-9, rec-20261228-133247), at standstill: 1 forward, 0 neutral, -1 reverse. It is a lever, not a button: 'released' equals 'pressed', so it stays where it is put. The game publishes no output for it, so TrainState.Direction stays unknown; with -1 trainset/next_signal_distance changed to 'no signal', with 1 it was back at 105.5 m.",
+      "forward": { "$comment": "measured 2026-12-28 (single player, 163_021-9, rec-20261228-133247).", "topic": "physics_input_163/direction_controller", "pressed": 1, "released": 1, "holdMs": 100 },
+      "neutral": { "$comment": "measured 2026-12-28 (single player, 163_021-9, rec-20261228-133247).", "topic": "physics_input_163/direction_controller", "pressed": 0, "released": 0, "holdMs": 100 },
+      "reverse": { "$comment": "measured 2026-12-28 (single player, 163_021-9, rec-20261228-133247).", "topic": "physics_input_163/direction_controller", "pressed": -1, "released": -1, "holdMs": 100 }
+    },
     "speedRegulator": {
       "enable": {
         "$comment": "spec 5.10, measured 2026-12-12 (write tests 170038 / 170302): control_mode 1 automatic, 0 manual.",

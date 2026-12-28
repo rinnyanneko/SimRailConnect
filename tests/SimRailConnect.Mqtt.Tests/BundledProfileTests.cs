@@ -203,6 +203,16 @@ public class BundledProfileTests
         Assert.Null(p.Commands.Doors); // the lamps react, but whether the doors open was not seen
     }
 
+    // Measured 2026-12-28 (163): a lever, so the "released" value is the pressed one and it stays where it is put.
+    [Fact]
+    public void Bundled163_HasADirectionLever()
+    {
+        const string lever = "physics_input_163/direction_controller";
+        var p = Effective("163");
+        Assert.Equal(new DirectionMap(new PressDef(lever, 1, 1, 100), new PressDef(lever, 0, 0, 100), new PressDef(lever, -1, -1, 100)), p.Commands.Direction);
+        Assert.DoesNotContain(ReadingKeys.DirectionForward, p.Readings.Keys); // the game publishes no output for it
+    }
+
     // Designation as the game pushes it (measured) or as the server train list names the vehicle.
     [Theory]
     [InlineData("163", "163")]
