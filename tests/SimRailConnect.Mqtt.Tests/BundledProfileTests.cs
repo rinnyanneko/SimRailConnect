@@ -218,7 +218,7 @@ public class BundledProfileTests
     [Fact]
     public void BundledDragon2_RegulatesOnTheBrakePipe_AndWaitsForTheBrakesBeforeTraction()
     {
-        var p = Effective("e6act");
+        var p = Effective("E6ACTa-014");
         var brake = Assert.IsType<SteppedMapping>(Assert.Single(p.Commands.Brake).Mapping);
         Assert.Equal(new FeedbackTerm("physics_output_e6act/pipe_pressure", -1), Assert.Single(brake.Feedback));
         Assert.Equal(5, brake.FeedbackOffset);
@@ -226,6 +226,15 @@ public class BundledProfileTests
         Assert.NotNull(ti);
         Assert.Equal("physics_output_e6act/brake_cylinder1_pressure", ti!.Feedback);
         Assert.Equal(0, ti.ReleaseValue);
+    }
+
+    // Measured 2026-12-28: at 85 km/h the cylinder stayed near 0 while the motors braked; the pipe followed the handle.
+    [Fact]
+    public void BundledTraxx_RegulatesOnTheBrakePipe()
+    {
+        var brake = Assert.IsType<SteppedMapping>(Assert.Single(Effective("E186-134").Commands.Brake).Mapping);
+        Assert.Equal(new FeedbackTerm("physics_output_traxx_e186/pipe_pressure", -1), Assert.Single(brake.Feedback));
+        Assert.Equal(5, brake.FeedbackOffset);
     }
 
     [Fact]

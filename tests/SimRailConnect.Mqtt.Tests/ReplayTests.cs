@@ -62,8 +62,13 @@ public class ReplayTests
         Assert.Null(client.Current.SpeedKmh);
 
         transport.Connectable = true;
-        time.Advance(TimeSpan.FromSeconds(1));
-        await WaitUntil(() => client.Current.Connection == ConnectionState.Connected);
+        // Step the clock: the client may arm its reconnect delay only after a single jump has already passed.
+        await WaitUntil(() =>
+        {
+            if (client.Current.Connection == ConnectionState.Connected) return true;
+            time.Advance(TimeSpan.FromMilliseconds(100));
+            return false;
+        });
 
         var msgs = JsonlReplay.Load(Fixtures.PathOf(fixture));
         JsonlReplay.InstallCatalogReply(transport, time, msgs);

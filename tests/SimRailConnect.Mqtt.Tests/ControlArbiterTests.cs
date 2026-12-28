@@ -1727,4 +1727,53 @@ public class ControlArbiterTests
         var brake = p.Commands.Brake.Select(s => s.Mapping is SteppedMapping m ? s with { Mapping = m with { UnknownFeedbackMs = 2000 } } : s).ToList();
         return new(p with { Commands = p.Commands with { Brake = brake } }, t => values.TryGetValue(t, out var v) ? v : null, clock);
     }
+
+    private const string TraxxBrakeCyl = "physics_output_traxx_e186/brake_cylinder1_pressure";
+    private const string TraxxHandle = "physics_input_general/drive_handle";
+
+    // Measured 2026-12-28: power demanded while the cylinder holds more than about 0.2 bar stays locked until the handle
+    // has been back in neutral (3); releasing the brakes alone does not bring the power back.
+    [Fact]
+    public void BundledTraxx_SteppedTraction_WaitsInNeutralForTheBrakes()
+    {
+        var a = CreateBundled("E186-134");
+        a.Engage();
+        values[TraxxBrakeCyl] = 1.5f;
+        a.SetTraction(0.2);
+        for (var i = 0; i < 50; i++)
+        {
+            Assert.Equal(3f, ValueOf(a.Compute(), TraxxHandle));
+            Ms(100);
+        }
+        values[TraxxBrakeCyl] = 0.05f;
+        Assert.Equal(6f, ValueOf(a.Compute(), TraxxHandle)); // more power
+        Ms(1900);
+        Assert.Equal(6f, ValueOf(a.Compute(), TraxxHandle)); // the time for unknown power starts after the wait
+        Ms(200);
+        Assert.Equal(5f, ValueOf(a.Compute(), TraxxHandle));
+    }
+
+    [Fact]
+    public void BundledTraxx_ConnectedWithSteadyBrakes_RecoversOnceThePressureIsKnown()
+    {
+        var a = CreateBundled("E186-134");
+        a.Engage();
+        a.SetTraction(0.2);
+        Assert.Equal(6f, ValueOf(a.Compute(), TraxxHandle)); // nothing known yet: never blocks
+        Ms(3000);
+        Assert.Equal(5f, ValueOf(a.Compute(), TraxxHandle));
+        a.SetBrake(0);
+        a.Compute();
+        values[TraxxBrakeCyl] = 1.4f; // pushed once the brakes begin to release
+        Assert.Equal(3f, ValueOf(a.Compute(), TraxxHandle));
+        Ms(5000);
+        values[TraxxBrakeCyl] = 0f;
+        Assert.Equal(6f, ValueOf(a.Compute(), TraxxHandle));
+    }
+
+    private ControlArbiter CreateBundled(string designation)
+    {
+        var p = new ProfileResolver(ProfileLoader.LoadGeneral(), ProfileLoader.LoadVehicles(null)).ResolveByDesignation(designation).Effective;
+        return new(p, t => values.TryGetValue(t, out var v) ? v : null, clock);
+    }
 }

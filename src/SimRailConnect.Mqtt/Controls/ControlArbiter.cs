@@ -567,8 +567,16 @@ internal sealed class ControlArbiter
         {
             // The interlock phase is Idle whenever traction is not the active command, so an override here is always
             // a traction write (never over a brake demand or the EB, which returns before Compute gets here).
-            if (InterlockValueLocked() is { } raw) writes.Add(Write(handle, raw));
-            else Add(seg, SegmentLevel(seg, demand));
+            if (InterlockValueLocked() is { } raw)
+            {
+                // The vehicle ignored whatever was demanded before the wait: a stepped handle starts afresh after it.
+                if (seg.Mapping is SteppedMapping s) unknownSince.Remove(s);
+                writes.Add(Write(handle, raw));
+            }
+            else
+            {
+                Add(seg, SegmentLevel(seg, demand));
+            }
         }
 
         void Add(HandleSegment seg, double level)

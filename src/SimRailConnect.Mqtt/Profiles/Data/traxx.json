@@ -43,6 +43,14 @@
     }
   },
   "commands": {
+    "tractionInterlock": {
+      "$comment": "measured 2026-12-28 (single player, E186-133, rec-20261228-111703): power demanded with 0.8 bar in the cylinder stayed off, also after the brakes had released, until drive_handle was back at 3. So traction waits in neutral until the cylinder is empty. 0.1 bar is taken over from the Dragon 2.",
+      "feedback": "physics_output_traxx_e186/brake_cylinder1_pressure",
+      "releasedAtOrBelow": 0.1,
+      "releaseValue": 3,
+      "unlockValue": 3,
+      "unlockMs": 0
+    },
     "traction": [
       {
         "$comment": "stepped master controller, regulated on the motor power.",
@@ -77,20 +85,21 @@
         "to": 1,
         "mapping": {
           "kind": "stepped",
-          "$comment": "2 decrease, 3 hold, 4 increase, measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545). 0 goes to running (1): hold would lap the pipe. feedbackMax: 3.78 bar measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545). deadband 0.2 bar is an assumption.",
+          "$comment": "2 decrease, 3 hold, 4 increase: the pipe changes by about 0.2 bar per second, measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545). 0 goes to running (1): hold would lap the pipe. Regulated on the pipe because the cylinder is slow (goods regime) and stays near 0 at speed, where the motors brake (measured 2026-12-28 (single player, E186-133, rec-20261228-111703)). feedbackMax: the pipe is at 3.4 bar at full service.",
           "decrease": 2,
           "hold": 3,
           "increase": 4,
           "released": 1,
           "feedback": [
             {
-              "$comment": "brake cylinder pressure, bar.",
-              "topic": "physics_output_traxx_e186/brake_cylinder1_pressure",
-              "weight": 1
+              "$comment": "brake pipe pressure, bar; the feedback is 5 bar minus this.",
+              "topic": "physics_output_traxx_e186/pipe_pressure",
+              "weight": -1
             }
           ],
-          "feedbackMax": 3.8,
-          "deadband": 0.2,
+          "feedbackOffset": 5,
+          "feedbackMax": 1.5,
+          "deadband": 0.05,
           "unknownFeedbackMs": 2000
         }
       }

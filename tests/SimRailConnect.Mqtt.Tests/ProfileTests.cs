@@ -538,6 +538,19 @@ public class ProfileTests
         Assert.Equal("commands.tractionInterlock", ex.Path);
     }
 
+    // A stepped handle with its own neutral position can wait there; without one, level 0 means "decrease".
+    [Fact]
+    public void TractionInterlock_WithSteppedTractionThatHasReleased_IsAccepted()
+    {
+        var p = LoadTestProfile("single-lever.json");
+        var stepped = new SteppedMapping(4, 5, 6, [new FeedbackTerm("physics_output_x/power", 1)], 1, 0.04);
+        var seg = p.Commands.Traction[0];
+        TractionInterlockDef ti = new("physics_output_x/bc", 0.1, 3f, 3f, 0);
+        ProfileValidator.Validate(p with { Commands = p.Commands with { Traction = [seg with { Mapping = stepped with { Released = 3 } }], TractionInterlock = ti } }, "edited");
+        Assert.Throws<ProfileValidationException>(() => ProfileValidator.Validate(
+            p with { Commands = p.Commands with { Traction = [seg with { Mapping = stepped }], TractionInterlock = ti } }, "edited"));
+    }
+
     [Fact]
     public void TractionInterlock_WithSteppedTraction_Rejected()
     {

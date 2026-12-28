@@ -76,8 +76,9 @@ public static class ProfileValidator
                     Fail(ti, "tractionInterlock needs exactly one traction handle");
                 foreach (var seg in c.Traction)
                 {
-                    // Holding at level 0 must mean the running position; on a stepped handle it would mean "decrease".
-                    if (seg.Mapping is SteppedMapping) Fail(ti, "tractionInterlock does not support stepped traction segments");
+                    // Holding at level 0 must mean the running position; on a stepped handle without its own neutral
+                    // position ("released") it would mean "decrease".
+                    if (seg.Mapping is SteppedMapping { Released: null }) Fail(ti, "tractionInterlock on a stepped traction segment needs \"released\"");
                 }
                 RequireTopic(c.TractionInterlock.Feedback, "commands.tractionInterlock.feedback");
                 if (!double.IsFinite(c.TractionInterlock.ReleasedAtOrBelow) || c.TractionInterlock.ReleasedAtOrBelow < 0)
