@@ -183,7 +183,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
         }
         if (cts is null) return;
 
-        cts.Cancel();
+        await cts.CancelAsync().ConfigureAwait(false);
         timer?.Dispose();
         foreach (var t in new[] { loops1, loops2 })
         {

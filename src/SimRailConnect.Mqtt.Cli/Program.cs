@@ -16,8 +16,8 @@ if (cli.Help)
 }
 if (cli.Error is not null)
 {
-    Console.Error.WriteLine(cli.Error);
-    Console.Error.WriteLine(CliArgs.Usage);
+    await Console.Error.WriteLineAsync(cli.Error);
+    await Console.Error.WriteLineAsync(CliArgs.Usage);
     return 2;
 }
 
@@ -43,7 +43,7 @@ try
 }
 catch (Exception ex) when (ex is ProfileValidationException or System.IO.IOException)
 {
-    Console.Error.WriteLine($"cannot load profiles: {ex.Message}");
+    await Console.Error.WriteLineAsync($"cannot load profiles: {ex.Message}");
     return 1;
 }
 
@@ -72,7 +72,7 @@ catch (OperationCanceledException)
 }
 catch (Exception ex)
 {
-    Console.Error.WriteLine($"srmqtt: {ex.Message}");
+    await Console.Error.WriteLineAsync($"srmqtt: {ex.Message}");
     exitCode = 1;
 }
 finally

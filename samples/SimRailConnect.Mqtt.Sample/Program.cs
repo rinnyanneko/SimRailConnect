@@ -33,7 +33,7 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"cannot create the client: {ex.GetType().Name}: {ex.Message}");
+            await Console.Error.WriteLineAsync($"cannot create the client: {ex.GetType().Name}: {ex.Message}");
             return 1;
         }
         await using var client = created;
@@ -68,7 +68,7 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"cannot start the client: {ex.GetType().Name}: {ex.Message}");
+            await Console.Error.WriteLineAsync($"cannot start the client: {ex.GetType().Name}: {ex.Message}");
             return 1;
         }
 
@@ -96,7 +96,7 @@ internal static class Program
             // Ctrl+C
         }
 
-        quit.Cancel();
+        await quit.CancelAsync();
         if (printer is not null)
         {
             try { await printer; }
