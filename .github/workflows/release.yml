@@ -3,38 +3,62 @@ on:
   push:
     tags:
       - "v*"
+
+permissions:
+  contents: read
+
 jobs:
-  release:
+  check:
     runs-on: ubuntu-latest
-    env:
-      NUGET_SOURCE: https://code.mirukuneko.cc/api/packages/mirukuneko/nuget/index.json
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
     steps:
-      # Secrets cannot be used directly in `if:`. Expose only whether the token is set; the token itself reaches the
-      # push step alone (not the build/test steps, which run repository code).
-      - name: Check for NuGet token
-        id: nuget
-        env:
-          HAS_TOKEN: ${{ secrets.FORGEJO_NUGET_TOKEN != '' }}
-        run: echo "has_token=$HAS_TOKEN" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
         with:
-          dotnet-version: 8.0.x
-      - run: dotnet restore
-      - run: dotnet build -c Release --no-restore
-      - run: dotnet test -c Release --no-build
-      - name: Pack library and CLI
-        run: dotnet pack -c Release -p:Version=${GITHUB_REF_NAME#v} -o artifacts
-      - uses: actions/upload-artifact@v4
+          fetch-depth: 0
+      - name: Check the tag
+        id: tag
+        run: .github/scripts/check-tag.sh "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+
+  # Publishes the very packages that were tested. No repository code runs here, because this job has the token.
+  publish:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
         with:
           name: nupkg
-          path: artifacts/*.nupkg
-          if-no-files-found: error
-      - name: Push to Forgejo NuGet registry
-        if: ${{ steps.nuget.outputs.has_token == 'true' }}
+          path: artifacts
+      - name: Push to the Forgejo NuGet registry
         env:
+          NUGET_SOURCE: https://code.mirukuneko.cc/api/packages/mirukuneko/nuget/index.json
           NUGET_TOKEN: ${{ secrets.FORGEJO_NUGET_TOKEN }}
-        run: dotnet nuget push "artifacts/*.nupkg" --source "$NUGET_SOURCE" --api-key "$NUGET_TOKEN" --skip-duplicate
-      - name: Skip push (no token)
-        if: ${{ steps.nuget.outputs.has_token != 'true' }}
-        run: echo "FORGEJO_NUGET_TOKEN is not set; packages were built and uploaded as an artifact only."
+        run: |
+          if [ -z "$NUGET_TOKEN" ]; then
+            echo "::warning title=Not pushed to the registry::The secret FORGEJO_NUGET_TOKEN is not set. The packages are only attached to the GitHub release."
+            exit 0
+          fi
+          dotnet nuget push "artifacts/*.nupkg" --source "$NUGET_SOURCE" --api-key "$NUGET_TOKEN" --skip-duplicate
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" artifacts/*.nupkg --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" artifacts/*.nupkg --verify-tag --generate-notes \
+              --title "$GITHUB_REF_NAME" --prerelease="$PRERELEASE"
+          fi

@@ -18,7 +18,7 @@ dotnet test
 dotnet pack -c Release -p:Version=0.1.0 -o artifacts   # 只在本機檢查套件中繼資料，不要推送
 ```
 
-`Directory.Build.props` 開了 `TreatWarningsAsErrors`、`Nullable`，`ImplicitUsings` 是關的（要自己寫 `using`），`LangVersion` 12。CI 在 `.github/workflows/build.yml`（每次 push）和 `release.yml`（推 `v*` tag）。
+`Directory.Build.props` 開了 `TreatWarningsAsErrors`、`Nullable`，`ImplicitUsings` 是關的（要自己寫 `using`），`LangVersion` 12。CI 在 `.github/workflows/build.yml`（每個 PR，以及推送到 `dev`、`main`）和 `release.yml`（推 `v*` tag）。改了打包設定，用 `bash .github/scripts/check-packages.sh artifacts` 在本機檢查套件裝得起來。
 
 ## 程式碼風格
 
@@ -52,7 +52,7 @@ dotnet pack -c Release -p:Version=0.1.0 -o artifacts   # 只在本機檢查套�
 
 ## 發佈
 
-- 推 `v*` tag 會觸發 `release.yml`：測試、打包、上傳 artifact；只有 secret `FORGEJO_NUGET_TOKEN` 有設定時才推送到 `https://code.mirukuneko.cc/api/packages/mirukuneko/nuget/index.json`。不使用 nuget.org。
+- 推 `v*` tag 會觸發 `release.yml`：先跑完整的 `build.yml`，再發佈同一份套件，並建立 GitHub Release。正式版的 tag 必須在 `main`，預先發行版（`v1.2.3-beta.1`）可以在 `dev`。只有 secret `FORGEJO_NUGET_TOKEN` 有設定時才推送到 `https://code.mirukuneko.cc/api/packages/mirukuneko/nuget/index.json`。不使用 nuget.org。
 - 不要 commit 任何 token 或金鑰，也不要自己建立 token。
 
 ## Commit 與 PR

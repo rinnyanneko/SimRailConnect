@@ -154,7 +154,7 @@ LICENSE                           Apache 2.0
 
 - **目標框架**：`net8.0`（LTS），SR-ATS 的 `net9.0` 可以直接引用。
 - **唯一的外部相依套件**：MQTTnet。官方 wiki 的 C# 範例就是用它。
-- **發佈**：推 tag 時由 GitHub Actions 建置、測試、打包，再推到自架 Forgejo（code.mirukuneko.cc，Forgejo 15）內建的 NuGet registry：`https://code.mirukuneko.cc/api/packages/mirukuneko/nuget/index.json`。這個網址不用登入就能讀取（2026-12-11 確認回應 200）。不使用 nuget.org。
+- **發佈**：推 tag 時由 GitHub Actions 建置、測試、打包，再推到自架 Forgejo（code.mirukuneko.cc，Forgejo 15）內建的 NuGet registry：`https://code.mirukuneko.cc/api/packages/mirukuneko/nuget/index.json`。這個網址不用登入就能讀取（2026-12-11 確認回應 200）。不使用 nuget.org。（2026-12-28 追加）正式版的 tag 必須在 `main`，預先發行版可以在 `dev`；發佈的是測試過的同一份套件，另外附在 GitHub Release。
 - **SR-ATS 引用方式**：SR-ATS repo 加一個 `nuget.config`，新增上面這個來源，再用 `PackageReference` 引用。
 
 ### 5.2 對外 API（概念）

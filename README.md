@@ -240,7 +240,14 @@ tools/mqtt-probe/              實測用的 Python 探測腳本
 docs/profiles.md               車型表格式和新增車型流程
 ```
 
-推 `v*` tag 時，GitHub Actions 會建置、測試、打包，並把 `.nupkg` 當成 artifact 上傳。只有在 repo 設定了 secret `FORGEJO_NUGET_TOKEN` 時，才會推送到 Forgejo registry；沒有設定時只打包不推送。給 AI 代理的專案規則在 [`AGENTS.md`](AGENTS.md)。
+### CI/CD
+
+- **每個 PR，以及推送到 `dev`、`main`**（`build.yml`）：在 Windows 和 Linux 建置、測試、打包，再像使用者一樣安裝打包好的套件，確認 `srmqtt` 能啟動、函式庫能在新專案裡使用。
+- **推 `v*` tag**（`release.yml`）：重跑上面全部檢查，通過後把同一份套件推送到 Forgejo registry，並建立附上套件的 GitHub Release。正式版（`v1.2.3`）的 commit 必須已經在 `main`；預先發行版（`v1.2.3-beta.1`）在 `dev` 或 `main` 都可以。
+
+推送到 Forgejo 需要 repo 的 secret `FORGEJO_NUGET_TOKEN`（Forgejo 上有 `write:package` 權限的 token）。沒有設定時會顯示警告，套件只附在 GitHub Release。
+
+給 AI 代理的專案規則在 [`AGENTS.md`](AGENTS.md)。
 
 ## 授權
 

@@ -1,15 +1,80 @@
 name: build
 on:
   push:
+    branches: [main, dev]
   pull_request:
+  workflow_dispatch:
+  # release.yml runs exactly these jobs before it publishes.
+  workflow_call:
+    inputs:
+      version:
+        description: Version of the packages. Empty gives a version that cannot be mistaken for a release.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The game, and so the library, runs on Windows.
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
       - run: dotnet restore
       - run: dotnet build -c Release --no-restore
       - run: dotnet test -c Release --no-build
+      - name: Check the syntax of the probe scripts
+        if: runner.os == 'Linux'
+        run: python3 -m compileall -q tools/mqtt-probe
+
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - name: Pack library and CLI
+        env:
+          VERSION: ${{ inputs.version || format('0.0.0-ci.{0}', github.run_number) }}
+        run: dotnet pack -c Release -p:Version="$VERSION" -o artifacts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nupkg
+          path: artifacts/*.nupkg
+          if-no-files-found: error
+
+  package-test:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/download-artifact@v8
+        with:
+          name: nupkg
+          path: artifacts
+      - name: Install and use the packages
+        shell: bash
+        run: .github/scripts/check-packages.sh artifacts
