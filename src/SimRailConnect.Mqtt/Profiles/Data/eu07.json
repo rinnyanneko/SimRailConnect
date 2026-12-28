@@ -1,6 +1,6 @@
 {
   "$schema": "../profile.schema.json",
-  "$comment": "EU07, EP07 (type 4E) and EP08 (type 102E): same topics and the same handle positions. Designation EU07-096 measured 2026-12-28 (single player, EU07-096, rec-20261228-115311); EP07 and EP08: vehicle names from the train list of the game, not measured.",
+  "$comment": "EU07, EP07 (type 4E) and EP08 (type 102E): same topics and the same handle positions. Designation EU07-096 measured 2026-12-28 (single player, EU07-096, rec-20261228-115311), EP08-001 (same recording) the same day; EP07: vehicle name from the train list of the game, not measured.",
   "id": "eu07",
   "designations": ["EU07", "EP07", "EP08"],
   "topicPrefixes": ["physics_input_eu07/", "physics_output_eu07/"],
@@ -152,7 +152,7 @@
       },
       {
         "kind": "holdUntil",
-        "$comment": "unlock and release button; released with -1, because 0 leaves it pressed. The pipe takes about 5 s, measured 2026-12-28 (single player, EU07-096, rec-20261228-115311), light engine; released after 1 s it locks again. 180 s timeout for a long train.",
+        "$comment": "unlock and release button; released with -1, because 0 leaves it pressed. The pipe of the light engine takes 2 to 5 s; released at 2.4 bar it locks again, measured 2026-12-28 (single player, EU07-096, rec-20261228-115311). As short as possible: while the cylinder still has pressure the button also empties the control reservoir of the locomotive. Held from the emergency brake on for 28 s, the EP08 had no cylinder pressure at all afterwards at full service (EU07: the same after 7 s, 3.3 bar after 20 s), measured 2026-12-28 (EP08-001 and EU07-096, rec-20261228-115311). 180 s timeout for a long train.",
         "topic": "physics_input_eu07/unlock_and_release_rq",
         "pressed": 1,
         "released": -1,
@@ -165,12 +165,23 @@
         "timeoutMs": 180000
       },
       {
+        "kind": "waitUntil",
+        "$comment": "the cylinder empties by itself, 9 s from 4.1 bar with the brake regime at P, measured 2026-12-28 (EP08-001, rec-20261228-115311). 60 s timeout.",
+        "until": {
+          "$comment": "cylinder pressure, bar.",
+          "topic": "physics_output_eu07/brake_cylinder1_pressure",
+          "op": "lte",
+          "value": 0.1
+        },
+        "timeoutMs": 60000
+      },
+      {
         "kind": "press",
-        "$comment": "the button also empties the control reservoir of the locomotive brake, which refills only while the button is held: released after 7 s the train brake gave no cylinder pressure at all minutes later, after 20 s 3.3 bar at full service, after 45 s the normal 3.9, measured 2026-12-28 (single player, EU07-096, rec-20261228-115311).",
+        "$comment": "with the cylinder empty the button refills the control reservoir. Without this press a 40 % demand gave 0.27 bar, after 8 s 0.91, after 15 s 1.06 and after 30 s the normal 1.50 (full service 3.8), measured 2026-12-28 (EP08-001, rec-20261228-115311).",
         "topic": "physics_input_eu07/unlock_and_release_rq",
         "pressed": 1,
         "released": -1,
-        "holdMs": 25000
+        "holdMs": 30000
       }
     ]
   }

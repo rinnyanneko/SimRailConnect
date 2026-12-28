@@ -220,6 +220,27 @@ public class BundledProfileTests
     public void General_ReadsTheTrainSpeed_ForVehiclesWithoutAProfile() =>
         Assert.Equal("trainset/speed", ProfileLoader.LoadGeneral().Readings[ReadingKeys.Speed].Topic);
 
+    // Measured 2026-12-28 on the EP08: holding the release button from the emergency brake until the cylinder is empty
+    // leaves the locomotive without any service brake. A short press unlocks the pipe; the button may only be held
+    // again, to refill the control reservoir, once the cylinder is empty.
+    [Theory]
+    [InlineData("EU07-096")]
+    [InlineData("EP08-001")]
+    public void BundledEu07_Recovery_ReleasesTheButtonBeforeRefilling(string designation)
+    {
+        const string button = "physics_input_eu07/unlock_and_release_rq";
+        var steps = Effective(designation).Commands.EmergencyRecovery;
+        Assert.Equal(4, steps.Count);
+        Assert.Equal(2f, Assert.IsType<SetStep>(steps[0]).Value);
+        var unlock = Assert.IsType<HoldUntilStep>(steps[1]);
+        Assert.Equal((button, 1f, -1f), (unlock.Topic, unlock.Pressed, unlock.Released));
+        Assert.Equal(new Condition("physics_output_eu07/pipe_pressure", ConditionOp.Gte, 4.9f), unlock.Until);
+        var empty = Assert.IsType<WaitUntilStep>(steps[2]);
+        Assert.Equal(new Condition("physics_output_eu07/brake_cylinder1_pressure", ConditionOp.Lte, 0.1f), empty.Until);
+        var refill = Assert.IsType<PressStep>(steps[3]);
+        Assert.Equal((button, 1f, -1f, 30000), (refill.Topic, refill.Pressed, refill.Released, refill.HoldMs));
+    }
+
     // Measured 2026-12-28: the cylinder stays empty while the electric brake works, and traction applied with the
     // cylinder above about 0.2 bar stays locked until the handle is back at 0.
     [Fact]
