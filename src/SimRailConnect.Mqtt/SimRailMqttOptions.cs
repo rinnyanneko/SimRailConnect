@@ -23,6 +23,13 @@ public sealed class SimRailMqttOptions
     /// <summary>Delay before re-requesting a catalog that had no inputs (vehicle not loaded yet).</summary>
     public TimeSpan CatalogRetryInterval { get; init; } = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// How often the catalog is requested while Ready, to notice that the vehicle was unloaded (checked every
+    /// <see cref="CatalogRetryInterval"/>). Restarting a mission with the same vehicle neither drops the connection nor
+    /// pushes the designation again; the catalog losing its inputs is the only sign. Reading only, never a control write.
+    /// </summary>
+    public TimeSpan CatalogPollInterval { get; init; } = TimeSpan.FromSeconds(5);
+
     /// <summary>Period of the traction/brake control loop.</summary>
     public TimeSpan ControlInterval { get; init; } = TimeSpan.FromMilliseconds(100);
 

@@ -18,10 +18,10 @@ public class CatalogParserTests
         var catalog = CatalogParser.Parse(LoadCatalogJson());
         Assert.NotNull(catalog);
         Assert.Equal(129, catalog.Inputs.Count);
-        Assert.Equal(80, catalog.Outputs.Count);
+        Assert.Equal(81, catalog.Outputs.Count);
         Assert.True(catalog.HasInputs);
         var bf = catalog.Outputs.Concat(catalog.Inputs).First(e => e.Topic == "trainset/braking_factor");
-        Assert.Equal(100.9009f, bf.CurrentValue!.Value, 3);
+        Assert.Equal(52.38095f, bf.CurrentValue!.Value, 3);
     }
 
     [Fact]
@@ -40,12 +40,14 @@ public class CatalogParserTests
         try
         {
             CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+            // The game sends float.MaxValue as "no distant signal ahead".
+            const string farJson = "{\"Outputs\":[{\"Topic\":\"trainset/next_distant_signal_distance\",\"Type\":\"float\",\"CurrentValue\":\"3.402823E+38\"}]}";
+            var far = Assert.Single(CatalogParser.Parse(farJson)!.Outputs);
+            Assert.Equal(3.402823E+38f, far.CurrentValue!.Value, 1e33f);
             var catalog = CatalogParser.Parse(LoadCatalogJson())!;
             var all = catalog.Outputs.Concat(catalog.Inputs).ToList();
-            var far = all.First(e => e.Topic == "trainset/next_distant_signal_distance");
-            Assert.Equal(3.402823E+38f, far.CurrentValue!.Value, 1e33f);
             var bf = all.First(e => e.Topic == "trainset/braking_factor");
-            Assert.Equal(100.9009f, bf.CurrentValue!.Value, 3);
+            Assert.Equal(52.38095f, bf.CurrentValue!.Value, 3);
         }
         finally
         {

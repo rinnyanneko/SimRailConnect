@@ -53,6 +53,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
     private string? trainsetName;
     private bool catalogHasInputs;
     private bool catalogRetryPending;
+    private DateTimeOffset lastCatalogRequest;
     private bool reassertEmergency;
     private CancellationTokenSource? recoveryCts;
     private CancellationTokenSource? lifetime;
@@ -79,6 +80,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(options.ClientId);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.ReconnectInterval, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.CatalogRetryInterval, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.CatalogPollInterval, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.ControlInterval, TimeSpan.Zero);
         if (options.Port is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(options), "Port must be 1-65535");
 
@@ -331,6 +333,16 @@ public sealed class SimRailMqttClient : IAsyncDisposable
         connection = ConnectionState.Connected;
     }
 
+    /// <summary>
+    /// The catalog lost its inputs: the vehicle is gone although the connection stays. Everything known about it is
+    /// dropped, including trainset/*: the next vehicle's unchanged values are not pushed again.
+    /// </summary>
+    private void VehicleUnloadedLocked()
+    {
+        VehicleChangedLocked();
+        store.RemovePrefix("trainset/");
+    }
+
     private void SelectProfileLocked(ResolvedProfile resolved)
     {
         profile = resolved;
@@ -339,9 +351,10 @@ public sealed class SimRailMqttClient : IAsyncDisposable
         if (catalogHasInputs) connection = ConnectionState.Ready;
     }
 
-    /// <summary>Requests the catalog and makes sure a retry loop runs until the client is Ready.</summary>
+    /// <summary>Requests the catalog and makes sure the catalog loop runs.</summary>
     private async Task RequestCatalogAsync()
     {
+        lock (gate) lastCatalogRequest = time.GetUtcNow();
         try
         {
             await transport.PublishAsync(RequestTopic, Encoding.UTF8.GetBytes("all"), CancellationToken.None).ConfigureAwait(false);
@@ -353,13 +366,13 @@ public sealed class SimRailMqttClient : IAsyncDisposable
         ScheduleCatalogRetry();
     }
 
-    /// <summary>Starts the retry loop unless one is running (at most one per client).</summary>
+    /// <summary>Starts the catalog loop unless one is running (at most one per client).</summary>
     private void ScheduleCatalogRetry()
     {
         CancellationToken token;
         lock (gate)
         {
-            if (catalogRetryPending || lifetime is null || !linkUp || connection == ConnectionState.Ready) return;
+            if (catalogRetryPending || lifetime is null || !linkUp) return;
             catalogRetryPending = true;
             token = lifetime.Token;
         }
@@ -368,7 +381,8 @@ public sealed class SimRailMqttClient : IAsyncDisposable
 
     /// <summary>
     /// Re-requests the catalog every CatalogRetryInterval while connected but not Ready: covers a catalog without
-    /// inputs (vehicle not loaded yet) as well as a lost request or response.
+    /// inputs (vehicle not loaded yet) as well as a lost request or response. While Ready it requests one every
+    /// CatalogPollInterval, to notice that the vehicle was unloaded.
     /// </summary>
     private async Task CatalogRetryLoopAsync(CancellationToken token)
     {
@@ -379,11 +393,14 @@ public sealed class SimRailMqttClient : IAsyncDisposable
                 await Task.Delay(options.CatalogRetryInterval, time, token).ConfigureAwait(false);
                 lock (gate)
                 {
-                    if (!linkUp || connection == ConnectionState.Ready)
+                    if (!linkUp)
                     {
                         catalogRetryPending = false;
                         return;
                     }
+                    var now = time.GetUtcNow();
+                    if (connection == ConnectionState.Ready && now - lastCatalogRequest < options.CatalogPollInterval) continue;
+                    lastCatalogRequest = now;
                 }
                 try
                 {
@@ -562,8 +579,10 @@ public sealed class SimRailMqttClient : IAsyncDisposable
         lock (gate)
         {
             if (!linkUp) return Task.CompletedTask;
-            if (catalog is not null) store.MergeCatalog(catalog, now);
             retry = catalog is null || !catalog.HasInputs;
+            // Only after this vehicle showed inputs: right after a designation the catalog may not have them yet.
+            if (catalog is { HasInputs: false } && catalogHasInputs) VehicleUnloadedLocked();
+            if (catalog is not null) store.MergeCatalog(catalog, now);
             if (!retry)
             {
                 catalogHasInputs = true;

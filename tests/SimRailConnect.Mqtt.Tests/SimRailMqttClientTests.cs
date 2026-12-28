@@ -146,6 +146,71 @@ public class SimRailMqttClientTests
         Assert.Equal(3, Requests);
     }
 
+    // Restarting the mission with the same vehicle keeps the connection and pushes no designation (values are pushed
+    // only when they change), so an empty catalog is the only sign that the vehicle is gone (measured 2026-12-28).
+    [Fact]
+    public async Task Ready_CatalogLosesItsInputs_ForgetsTheVehicleAndDropsControl()
+    {
+        var loaded = true;
+        ReplyCatalog(_ => Volatile.Read(ref loaded) ? ["physics_input_impuls/drive_handle", "physics_input_impuls/main_brake"] : []);
+        await using var client = NewClient();
+        await client.StartAsync(CancellationToken.None);
+        await transport.DeliverAsync("trainset/vehicle_designation", Str("36wed"));
+        await transport.DeliverAsync("trainset/speed", Num(12));
+        await WaitUntil(() => client.Current.Connection == ConnectionState.Ready);
+        Assert.Equal(ControlResult.Ok, client.Controls.Engage());
+        Assert.Equal(ControlResult.Ok, await client.Controls.EmergencyBrakeAsync(true));
+
+        Volatile.Write(ref loaded, false);
+        for (var i = 0; i < 100 && client.Current.Connection == ConnectionState.Ready; i++)
+        {
+            time.Advance(TimeSpan.FromMilliseconds(100));
+            await Task.Delay(5);
+        }
+        var s = client.Current;
+        Assert.Equal(ConnectionState.Connected, s.Connection);
+        Assert.Null(s.ProfileId);
+        Assert.Null(s.VehicleDesignation);
+        Assert.False(s.IsEngaged);
+        Assert.Equal(EmergencyBrakeState.Off, s.Emergency);
+        Assert.Null(s.SpeedKmh);
+        Assert.DoesNotContain(client.Raw.Snapshot().Keys, k => k.StartsWith("physics_", StringComparison.Ordinal));
+        Assert.Equal(ControlResult.NotConnected, client.Controls.Engage());
+
+        var writes = transport.Published.Count(p => p.Topic != "request_topics");
+        Volatile.Write(ref loaded, true);
+        for (var i = 0; i < 100 && client.Current.Connection != ConnectionState.Ready; i++)
+        {
+            time.Advance(TimeSpan.FromMilliseconds(100));
+            await Task.Delay(5);
+        }
+        Assert.Equal(ConnectionState.Ready, client.Current.Connection);
+        Assert.Equal("impuls", client.Current.ProfileId); // by the topics it uses
+        Assert.False(client.Current.IsEngaged);
+        Assert.Equal(writes, transport.Published.Count(p => p.Topic != "request_topics"));
+    }
+
+    [Fact]
+    public async Task Ready_PolledCatalogWithInputs_KeepsControl()
+    {
+        ReplyCatalog(_ => TestInputs);
+        await using var client = NewClient();
+        await client.StartAsync(CancellationToken.None);
+        await transport.DeliverAsync("trainset/vehicle_designation", Str("TEST-1"));
+        await WaitUntil(() => client.Current.Connection == ConnectionState.Ready);
+        Assert.Equal(ControlResult.Ok, client.Controls.Engage());
+        var before = Requests;
+        for (var i = 0; i < 200 && Requests < before + 2; i++)
+        {
+            time.Advance(TimeSpan.FromMilliseconds(100));
+            await Task.Delay(5);
+        }
+        Assert.True(Requests >= before + 2);
+        Assert.Equal(ConnectionState.Ready, client.Current.Connection);
+        Assert.True(client.Current.IsEngaged);
+        Assert.Equal("TEST-1", client.Current.VehicleDesignation);
+    }
+
     [Fact]
     public async Task CatalogRequestLost_RetriesUntilReady()
     {
