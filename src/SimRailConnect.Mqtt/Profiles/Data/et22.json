@@ -1,39 +1,39 @@
 {
   "$schema": "../profile.schema.json",
-  "$comment": "ET22 (type 201E). Vehicle names from the public server train list (2026-12-28). Handle values: wiki MQTT/Trains/201E (read 2026-12-28), not measured.",
+  "$comment": "ET22 (type 201E). Designation ET22-1163 measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311).",
   "id": "et22",
   "designations": ["ET22"],
   "topicPrefixes": ["physics_input_et22/", "physics_output_et22/"],
   "readings": {
     "speed": {
-      "$comment": "km/h as in the EN76 and 36WEd recordings of 2026-12-12 (same field name); not measured on this vehicle. Declared by the game (build of 2026-12-24).",
+      "$comment": "km/h, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311): the same as trainset/speed.",
       "topic": "physics_output_et22/velocity",
       "scale": 1
     },
     "odometer": {
-      "$comment": "metres as in the EN76 and 36WEd recordings of 2026-12-12 (same field name); not measured on this vehicle.",
+      "$comment": "metres, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311).",
       "topic": "physics_output_et22/odometer",
       "scale": 1
     },
     "brakeCylinder": {
-      "$comment": "bar: wiki MQTT/Trains/201E (read 2026-12-28), not measured.",
+      "$comment": "bar, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311): 0 released, 4.14 at full service and in emergency.",
       "topic": "physics_output_et22/brake_cylinder1_pressure",
       "scale": 1
     },
     "brakePipe": {
-      "$comment": "bar: wiki MQTT/Trains/201E (read 2026-12-28), not measured.",
+      "$comment": "bar, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311): 5.0 released (up to 6.8 for about 20 s while it is being filled), 3.45 at full service, 0 in emergency.",
       "topic": "physics_output_et22/pipe_pressure",
       "scale": 1
     }
   },
   "handles": {
     "main_controller": {
-      "$comment": "main controller, 0 to 48 in whole notches: wiki MQTT/Trains/201E (read 2026-12-28), not measured. Running = 0.",
+      "$comment": "main controller, 0 to 48 in whole notches; 0, 1, 5 and 13 measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311), the rest: wiki MQTT/Trains/201E (read 2026-12-28), not measured. Running = 0.",
       "topic": "physics_input_et22/main_controller",
       "runningValue": 0
     },
     "main_brake": {
-      "$comment": "train brake valve: 0 off, 1 fill, 2 running, 3 initial, 3.5 to 5.5 braking, 6 full service, 7 re-application, 8 emergency: wiki MQTT/Trains/201E (read 2026-12-28), not measured. Running = 2.",
+      "$comment": "train brake valve: 2 running, 3 initial to 6 full service, 8 emergency, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311). 4.5 is an ordinary position here, unlike on the EU07. Running = 2.",
       "topic": "physics_input_et22/main_brake",
       "runningValue": 2
     }
@@ -47,11 +47,11 @@
         "to": 1,
         "mapping": {
           "kind": "positions",
-          "$comment": "notch n = level n/48: wiki MQTT/Trains/201E (read 2026-12-28), not measured.",
+          "$comment": "notch n = level n/48: wiki MQTT/Trains/201E (read 2026-12-28), not measured. Notch 1 has a level just above 0, so that any demand closes the line contactors.",
           "rounding": "nearest",
           "positions": [
             { "value": 0, "level": 0.0 },
-            { "value": 1, "level": 0.020833 },
+            { "value": 1, "level": 0.001 },
             { "value": 2, "level": 0.041667 },
             { "value": 3, "level": 0.0625 },
             { "value": 4, "level": 0.083333 },
@@ -111,7 +111,7 @@
         "to": 1,
         "mapping": {
           "kind": "range",
-          "$comment": "wiki MQTT/Trains/201E (read 2026-12-28), not measured.",
+          "$comment": "the valve holds the pipe at 4.64 bar in 3, 4.25 in 4, 3.85 in 5 and 3.45 in 6 (measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311)); the level is the pipe reduction as a share of the one in 6.",
           "segments": [
             {
               "$comment": "0 -> running.",
@@ -121,45 +121,57 @@
               "outTo": 2
             },
             {
-              "$comment": "the continuous braking range.",
-              "inFrom": 0.01,
-              "inTo": 0.99,
-              "outFrom": 3.5,
-              "outTo": 5.5
-            },
-            {
-              "$comment": "full service.",
-              "inFrom": 1,
+              "$comment": "initial (3, already 23 % of the reduction) to full service (6).",
+              "inFrom": 0.23,
               "inTo": 1,
-              "outFrom": 6,
+              "outFrom": 3,
               "outTo": 6
             }
           ]
         }
       }
     ],
+    "tractionInterlock": {
+      "$comment": "the line contactors close only in notch 1: written straight from 0 to 5 the handle gives no power until it has been at 0 again; 0.6 s in notch 1 was enough, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311). The contactors open with about 2.3 bar in the cylinder and can close again below about 0.9, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311).",
+      "feedback": "physics_output_et22/brake_cylinder1_pressure",
+      "releasedAtOrBelow": 0.5,
+      "releaseValue": 0,
+      "unlockValue": 1,
+      "unlockMs": 1000
+    },
     "emergency": {
-      "$comment": "emergency position 8: wiki MQTT/Trains/201E (read 2026-12-28), not measured.",
+      "$comment": "emergency position 8, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311): the pipe is empty after 1 s and stays locked.",
       "handle": "main_brake",
       "value": 8
     },
     "emergencyRecovery": [
       {
         "kind": "set",
-        "$comment": "back to running (2), which recharges the pipe. Not measured.",
+        "$comment": "back to running (2). The pipe stays at 1.5 bar until the brake release button is held, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311).",
         "handle": "main_brake",
         "value": 2
       },
       {
-        "kind": "waitUntil",
-        "$comment": "wait for the recharged brake pipe; 60 s timeout. Not measured.",
+        "kind": "holdUntil",
+        "$comment": "brake release button; released with -1 like on the EU07. The pipe takes about 5 s, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311), light engine. 180 s timeout for a long train.",
+        "topic": "physics_input_et22/brake_release_button_rq",
+        "pressed": 1,
+        "released": -1,
         "until": {
-          "$comment": "pipe pressure, bar; 4.7 as measured on the 36WEd.",
+          "$comment": "pipe pressure, bar.",
           "topic": "physics_output_et22/pipe_pressure",
           "op": "gte",
-          "value": 4.7
+          "value": 4.9
         },
-        "timeoutMs": 60000
+        "timeoutMs": 180000
+      },
+      {
+        "kind": "press",
+        "$comment": "the button also empties the control reservoir of the locomotive brake, which refills only while the button is held: released after 8 s the train brake gave no cylinder pressure afterwards, with 25 s here 3.5 bar at full service, with 40 s the normal 4.1, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311).",
+        "topic": "physics_input_et22/brake_release_button_rq",
+        "pressed": 1,
+        "released": -1,
+        "holdMs": 40000
       }
     ]
   }
