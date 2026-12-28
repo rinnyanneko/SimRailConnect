@@ -213,6 +213,21 @@ public class BundledProfileTests
     public void General_ReadsTheTrainSpeed_ForVehiclesWithoutAProfile() =>
         Assert.Equal("trainset/speed", ProfileLoader.LoadGeneral().Readings[ReadingKeys.Speed].Topic);
 
+    // Measured 2026-12-28: the cylinder stays empty while the electric brake works, and traction applied with the
+    // cylinder above about 0.2 bar stays locked until the handle is back at 0.
+    [Fact]
+    public void BundledDragon2_RegulatesOnTheBrakePipe_AndWaitsForTheBrakesBeforeTraction()
+    {
+        var p = Effective("e6act");
+        var brake = Assert.IsType<SteppedMapping>(Assert.Single(p.Commands.Brake).Mapping);
+        Assert.Equal(new FeedbackTerm("physics_output_e6act/pipe_pressure", -1), Assert.Single(brake.Feedback));
+        Assert.Equal(5, brake.FeedbackOffset);
+        var ti = p.Commands.TractionInterlock;
+        Assert.NotNull(ti);
+        Assert.Equal("physics_output_e6act/brake_cylinder1_pressure", ti!.Feedback);
+        Assert.Equal(0, ti.ReleaseValue);
+    }
+
     [Fact]
     public void Bundled_EveryVehicleHasSpeedTractionBrakeAndEmergency()
     {

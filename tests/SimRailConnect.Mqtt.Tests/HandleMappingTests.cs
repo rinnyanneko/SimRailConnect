@@ -120,4 +120,18 @@ public class HandleMappingTests
         values["b"] = null;
         Assert.Null(SteppedController.Feedback(m, t => values[t]));
     }
+
+    // Dragon 2, 2026-12-28: at speed the electric brake replaces the air brake and the cylinder stays empty, so the
+    // braking demand is read from the brake pipe: 5.0 bar minus the pipe pressure.
+    [Fact]
+    public void Stepped_FeedbackOffset_MeasuresTheDropBelowARestingValue()
+    {
+        var m = new SteppedMapping(1, 2, 3, [new FeedbackTerm("pipe", -1)], 1.5, 0.05) { FeedbackOffset = 5 };
+        Assert.Equal(0, SteppedController.Feedback(m, _ => 5f)!.Value, 5);
+        Assert.Equal(0.5, SteppedController.Feedback(m, _ => 4.5f)!.Value, 5);
+        Assert.Null(SteppedController.Feedback(m, _ => null));
+        Assert.Equal(3f, SteppedController.Next(m, 0.5, SteppedController.Feedback(m, _ => 4.5f))); // target 4.25: more
+        Assert.Equal(2f, SteppedController.Next(m, 0.5, SteppedController.Feedback(m, _ => 4.25f)));
+        Assert.Equal(1f, SteppedController.Next(m, 0.5, SteppedController.Feedback(m, _ => 4f)));
+    }
 }

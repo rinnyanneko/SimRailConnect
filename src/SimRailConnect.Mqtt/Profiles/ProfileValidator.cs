@@ -191,6 +191,7 @@ public static class ProfileValidator
                         RequireTopic(st.Feedback[i].Topic, $"{p}.feedback[{i}].topic");
                     }
                     if (!(st.FeedbackMax > 0)) Fail($"{p}.feedbackMax", "feedbackMax must be > 0");
+                    if (!double.IsFinite(st.FeedbackOffset)) Fail($"{p}.feedbackOffset", "must be a finite number");
                     if (!(st.Deadband >= 0)) Fail($"{p}.deadband", "deadband must be >= 0");
                     RequirePositive(st.ReleaseStallMs, $"{p}.releaseStallMs");
                     if (st.UnknownFeedbackMs < 0) Fail($"{p}.unknownFeedbackMs", "must be 0 or more");

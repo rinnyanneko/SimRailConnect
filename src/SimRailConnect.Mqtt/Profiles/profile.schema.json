@@ -283,6 +283,7 @@
                 "properties": { "$comment": { "$ref": "#/$defs/comment" }, "topic": { "$ref": "#/$defs/topic" }, "weight": { "type": "number" } }
               }
             },
+            "feedbackOffset": { "type": "number", "default": 0, "description": "Added to the weighted sum of the feedback terms. 5 with weight -1 on the brake pipe pressure measures how far the pipe is below 5 bar." },
             "feedbackMax": { "type": "number", "exclusiveMinimum": 0 },
             "deadband": { "type": "number", "minimum": 0 },
             "releaseStallMs": { "$ref": "#/$defs/positiveMs", "default": 3000, "description": "While releasing (writing decrease): if the feedback has not fallen by more than deadband within this time, write hold once and stop until the demand changes." },

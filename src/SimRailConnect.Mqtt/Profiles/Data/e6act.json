@@ -1,12 +1,12 @@
 {
   "$schema": "../profile.schema.json",
-  "$comment": "Dragon 2: ET25 / E6ACTa and the dual-mode E6ACTadb. Vehicle names from the public server train list (2026-12-28). Handle values: wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured.",
+  "$comment": "Dragon 2: ET25 / E6ACTa and the dual-mode E6ACTadb. Designation 'E6ACTa-014' measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703); the others: vehicle names from the game's train list (2026-12-28). ETCS has to be started by the driver, otherwise its roll-away protection brakes after a few metres.",
   "id": "e6act",
   "designations": ["E6ACTa", "E6ACTadb", "E6ACT", "ET25"],
   "topicPrefixes": ["physics_input_e6act/", "physics_output_e6act/"],
   "readings": {
     "speed": {
-      "$comment": "km/h as in the EN76 and 36WEd recordings of 2026-12-12 (same field name); not measured on this vehicle. Declared by the game (build of 2026-12-24).",
+      "$comment": "km/h, measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703): equal to trainset/speed.",
       "topic": "physics_output_e6act/velocity",
       "scale": 1
     },
@@ -16,33 +16,41 @@
       "scale": 1
     },
     "brakeCylinder": {
-      "$comment": "bar: wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured.",
+      "$comment": "bar, measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703): 0 released to 3.79. Stays 0 at speed: the electric brake replaces the air brake.",
       "topic": "physics_output_e6act/brake_cylinder1_pressure",
       "scale": 1
     },
     "brakePipe": {
-      "$comment": "bar: wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured.",
+      "$comment": "bar, measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703): 5.0 released, 3.43 at full service, 0 in emergency.",
       "topic": "physics_output_e6act/pipe_pressure",
       "scale": 1
     },
     "parkingBrakeActive": {
-      "$comment": "spring brake 0 off / 0.5 releasing / 1 on: wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured.",
+      "$comment": "measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703): 1 with the spring brake on, 0 within 1 s after spring_brake_rq = -1.",
       "topic": "physics_output_e6act/spring_brake_active"
     }
   },
   "handles": {
     "drive_handle": {
-      "$comment": "master controller -1 (electric brake) to 1 (traction): wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured. Only the traction half is used. Running = 0.",
+      "$comment": "master controller -1 (electric brake) to 1 (traction). 0 to 0.7: measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703); the rest: wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured. Only the traction half is used. Running = 0.",
       "topic": "physics_input_general/drive_handle",
       "runningValue": 0
     },
     "main_brake": {
-      "$comment": "train brake valve: 0 high flow, 1 decrease, 2 hold, 3 increase, 4 emergency: wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured. Running = 2.",
+      "$comment": "train brake valve: 1 decrease, 2 hold, 3 increase, 4 emergency: measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703); 0 high flow: wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured. Running = 2.",
       "topic": "physics_input_general/main_brake",
       "runningValue": 2
     }
   },
   "commands": {
+    "tractionInterlock": {
+      "$comment": "measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703): traction applied with 0.26 bar or more in the cylinder (or with the spring brake on) stays without power until drive_handle is back at 0; at about 0.2 bar it worked. So traction waits at 0 until the cylinder is empty. No unlock step: the handle already waits at 0.",
+      "feedback": "physics_output_e6act/brake_cylinder1_pressure",
+      "releasedAtOrBelow": 0.1,
+      "releaseValue": 0,
+      "unlockValue": 0,
+      "unlockMs": 0
+    },
     "traction": [
       {
         "$comment": "traction half of the master controller.",
@@ -51,7 +59,7 @@
         "to": 1,
         "mapping": {
           "kind": "range",
-          "$comment": "wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured.",
+          "$comment": "motor power equals the handle value (0.2 -> 0.2, 0.3 -> 0.3), measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703).",
           "segments": [
             {
               "$comment": "0 -> 0 (neutral) ... 1 -> 1 (full traction).",
@@ -66,46 +74,47 @@
     ],
     "brake": [
       {
-        "$comment": "train brake; the electric brake on drive_handle is not used, it only brakes the locomotive.",
+        "$comment": "train brake; at speed the vehicle brakes electrically instead of with air.",
         "handle": "main_brake",
         "from": 0,
         "to": 1,
         "mapping": {
           "kind": "stepped",
-          "$comment": "1 decrease, 2 hold, 3 increase: wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured. feedbackMax 3.8 bar and deadband 0.2 bar are assumptions.",
+          "$comment": "1 decrease, 2 hold, 3 increase: the pipe changes by about 0.2 bar per second, measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703). Regulated on the pipe because the cylinder stays empty at speed. feedbackMax: the cylinder is full (3.79 bar) with the pipe at 3.55 bar.",
           "decrease": 1,
           "hold": 2,
           "increase": 3,
           "feedback": [
             {
-              "$comment": "brake cylinder pressure, bar.",
-              "topic": "physics_output_e6act/brake_cylinder1_pressure",
-              "weight": 1
+              "$comment": "brake pipe pressure, bar; the feedback is 5 bar minus this.",
+              "topic": "physics_output_e6act/pipe_pressure",
+              "weight": -1
             }
           ],
-          "feedbackMax": 3.8,
-          "deadband": 0.2,
+          "feedbackOffset": 5,
+          "feedbackMax": 1.45,
+          "deadband": 0.05,
           "unknownFeedbackMs": 2000
         }
       }
     ],
     "emergency": {
-      "$comment": "emergency position 4: wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured.",
+      "$comment": "emergency position 4, measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703): the pipe is empty after 1 s.",
       "handle": "main_brake",
       "value": 4
     },
     "emergencyRecovery": [
       {
         "kind": "set",
-        "$comment": "decrease (1) recharges the pipe. Not measured.",
+        "$comment": "decrease (1) recharges the pipe, measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703).",
         "handle": "main_brake",
         "value": 1
       },
       {
         "kind": "waitUntil",
-        "$comment": "wait for the recharged brake pipe; 60 s timeout. Not measured.",
+        "$comment": "0 to 4.95 bar in about 5 s, measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703); 60 s timeout.",
         "until": {
-          "$comment": "pipe pressure, bar; 4.7 as measured on the 36WEd.",
+          "$comment": "pipe pressure, bar.",
           "topic": "physics_output_e6act/pipe_pressure",
           "op": "gte",
           "value": 4.7

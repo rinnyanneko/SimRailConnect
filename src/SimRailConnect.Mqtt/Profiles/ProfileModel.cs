@@ -75,6 +75,8 @@ public enum PositionRounding
 /// <see cref="UnknownFeedbackMs"/> is how long a demand below 1 writes <see cref="Increase"/> (or <see cref="Decrease"/>
 /// for demand 0) while the feedback is unknown (0: never, it holds): the game does not repeat values that have not changed, so after connecting to a
 /// running session the feedback of a standing train only becomes known once the handle has moved it.
+/// <see cref="FeedbackOffset"/> is added to the weighted sum: 5 with a weight of -1 on the brake pipe measures how far
+/// the pipe is below 5 bar.
 /// </summary>
 public sealed record SteppedMapping(
     float Decrease,
@@ -85,7 +87,8 @@ public sealed record SteppedMapping(
     double Deadband,
     int ReleaseStallMs = 3000,
     float? Released = null,
-    int UnknownFeedbackMs = 0) : HandleMapping;
+    int UnknownFeedbackMs = 0,
+    double FeedbackOffset = 0) : HandleMapping;
 
 /// <summary>One weighted term of a stepped handle's feedback.</summary>
 public sealed record FeedbackTerm(string Topic, double Weight);

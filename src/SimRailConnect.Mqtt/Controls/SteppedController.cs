@@ -10,7 +10,7 @@ namespace SimRailConnect.Mqtt.Controls;
 internal static class SteppedController
 {
     /// <summary>
-    /// Returns the weighted sum of the feedback terms, or null when any term has no value.
+    /// Returns FeedbackOffset plus the weighted sum of the feedback terms, or null when any term has no value.
     /// </summary>
     /// <param name="m">The stepped mapping whose feedback terms are summed.</param>
     /// <param name="read">Latest value of a topic, or null when unknown.</param>
@@ -18,7 +18,7 @@ internal static class SteppedController
     {
         ArgumentNullException.ThrowIfNull(m);
         ArgumentNullException.ThrowIfNull(read);
-        var sum = 0.0;
+        var sum = m.FeedbackOffset;
         foreach (var term in m.Feedback)
         {
             var v = read(term.Topic);
