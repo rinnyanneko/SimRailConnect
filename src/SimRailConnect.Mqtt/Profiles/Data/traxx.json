@@ -1,6 +1,6 @@
 {
   "$schema": "../profile.schema.json",
-  "$comment": "Traxx: E186, EU43 and the diesel BR285 share the class traxx_e186. Designation 'E186-134' measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545); EU43 and BR285: vehicle names from the public server train list (2026-12-28).",
+  "$comment": "Traxx: E186, EU43 and the diesel BR285 share the class traxx_e186. Designations E186-134 and EU43-002 seen in the game on 2026-12-28; the EU43 behaved the same in a short drive. BR285: vehicle name from the train list of the game, not measured.",
   "id": "traxx",
   "designations": ["E186", "EU43", "BR285"],
   "topicPrefixes": ["physics_input_traxx_e186/", "physics_output_traxx_e186/"],
