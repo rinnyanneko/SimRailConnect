@@ -33,8 +33,13 @@ public sealed class SimRailMqttClient : IAsyncDisposable
     private const string CatalogResponseTopic = "request_topics_response";
     private const string InputTopicPrefix = "physics_input_";
 
+    // How long the extra connection of AttachInputsAsync stays open. The game took input again within 0.2 s of it
+    // (measured 2026-12-28, INT6).
+    private static readonly TimeSpan AttachTime = TimeSpan.FromMilliseconds(300);
+
     private readonly SimRailMqttOptions options;
     private readonly IMqttTransport transport;
+    private readonly Func<IMqttTransport> extraTransport;
     private readonly TimeProvider time;
     private readonly ProfileResolver resolver;
     private readonly TopicStore store = new();
@@ -55,6 +60,9 @@ public sealed class SimRailMqttClient : IAsyncDisposable
     private bool catalogRetryPending;
     private DateTimeOffset lastCatalogRequest;
     private bool reassertEmergency;
+    private bool inputsDetached;
+    private bool attachingInputs;
+    private DateTimeOffset lastAttach;
     private CancellationTokenSource? recoveryCts;
     private CancellationTokenSource? lifetime;
     private Task? reconnectLoop;
@@ -71,7 +79,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
     {
     }
 
-    internal SimRailMqttClient(SimRailMqttOptions options, IMqttTransport transport)
+    internal SimRailMqttClient(SimRailMqttOptions options, IMqttTransport transport, Func<IMqttTransport>? extraTransport = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(transport);
@@ -86,6 +94,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
 
         this.options = options;
         this.transport = transport;
+        this.extraTransport = extraTransport ?? (() => new MqttNetTransport());
         time = options.TimeProvider;
         resolver = new ProfileResolver(ProfileLoader.LoadGeneral(), ProfileLoader.LoadVehicles(options.ProfileDirectory));
         Controls = new TrainControls(this);
@@ -324,6 +333,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
         distance = null;
         stopTarget.Cancel();
         catalogHasInputs = false;
+        inputsDetached = false;
     }
 
     private void VehicleChangedLocked()
@@ -382,7 +392,8 @@ public sealed class SimRailMqttClient : IAsyncDisposable
     /// <summary>
     /// Re-requests the catalog every CatalogRetryInterval while connected but not Ready: covers a catalog without
     /// inputs (vehicle not loaded yet) as well as a lost request or response. While Ready it requests one every
-    /// CatalogPollInterval, to notice that the vehicle was unloaded.
+    /// CatalogPollInterval, to notice that the vehicle was unloaded; while the game takes no input although its AI
+    /// driver is off, every CatalogRetryInterval again.
     /// </summary>
     private async Task CatalogRetryLoopAsync(CancellationToken token)
     {
@@ -399,7 +410,8 @@ public sealed class SimRailMqttClient : IAsyncDisposable
                         return;
                     }
                     var now = time.GetUtcNow();
-                    if (connection == ConnectionState.Ready && now - lastCatalogRequest < options.CatalogPollInterval) continue;
+                    var waiting = inputsDetached && IsAiDrivingLocked() == false;
+                    if (connection == ConnectionState.Ready && !waiting && now - lastCatalogRequest < options.CatalogPollInterval) continue;
                     lastCatalogRequest = now;
                 }
                 try
@@ -446,7 +458,19 @@ public sealed class SimRailMqttClient : IAsyncDisposable
                 reassertEmergency = false;
                 if (topic == ReadingKeys.VehicleDesignationTopic) requestCatalog = OnDesignationLocked(AsText(v));
                 else if (topic == ReadingKeys.TrainsetNameTopic) requestCatalog = OnNameLocked(AsText(v));
+                var aiDroveBefore = IsAiDrivingLocked();
                 store.SetPushed(topic, v, now);
+                var aiDrives = IsAiDrivingLocked();
+                // The AI driver took over: the demands from before must not come back on their own once it is switched
+                // off. Engaging again drops them without writing anything; a latched emergency brake stays.
+                if (aiDrives == true && aiDroveBefore != true && arbiter is { IsEngaged: true } a) a.Engage();
+                // It was switched off: the handles are where it left them. Find out at once where that is, and whether
+                // the game takes our input.
+                if (aiDrives == false && aiDroveBefore == true)
+                {
+                    reassertEmergency = StartOverLocked();
+                    requestCatalog = true;
+                }
                 FeedDistanceLocked(topic, v, now);
                 reassert = reassertEmergency;
                 reassertEmergency = false;
@@ -462,6 +486,14 @@ public sealed class SimRailMqttClient : IAsyncDisposable
             // A bad message must never break the receive path.
         }
     }
+
+    /// <summary>Whether the game's AI drives the train; null while unknown.</summary>
+    private bool? IsAiDrivingLocked() =>
+        profile is not null
+        && profile.Effective.Readings.TryGetValue(ReadingKeys.IsBotDriving, out var map)
+        && store.GetNumber(map.Topic) is { } v
+            ? v >= 0.5f
+            : null;
 
     private static string? AsText(TopicValue v) =>
         v.Text ?? v.Number?.ToString(CultureInfo.InvariantCulture);
@@ -533,7 +565,10 @@ public sealed class SimRailMqttClient : IAsyncDisposable
         return latched && arbiter!.EmergencyOn().Item1 == ControlResult.Ok;
     }
 
-    /// <summary>Publishes the current profile's EB writes after a profile swap, through the normal guarded path.</summary>
+    /// <summary>
+    /// Publishes the current profile's EB writes through the normal guarded path: after a profile swap, and when the
+    /// game's AI driver was switched off or the game takes input again.
+    /// </summary>
     private async Task ReassertEmergencyAsync()
     {
         try
@@ -542,7 +577,8 @@ public sealed class SimRailMqttClient : IAsyncDisposable
             try
             {
                 // Skip if the EB was released (or the link/vehicle changed) before we got the lock.
-                if (TryContext(out var a, out _, out var e) && a.Emergency == EmergencyBrakeState.Active)
+                if (TryContext(out var a, out _, out var e)
+                    && a.Emergency is EmergencyBrakeState.Active or EmergencyBrakeState.RecoveryFailed)
                 {
                     var (_, writes) = a.EmergencyOn();
                     await PublishAllAsync(writes, e).ConfigureAwait(false);
@@ -575,6 +611,8 @@ public sealed class SimRailMqttClient : IAsyncDisposable
         var catalog = CatalogParser.Parse(json);
         var now = time.GetUtcNow();
         bool retry;
+        var reassert = false;
+        CancellationToken? attach = null;
         Snapshot snap;
         lock (gate)
         {
@@ -582,6 +620,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
             retry = catalog is null || !catalog.HasInputs;
             // Only after this vehicle showed inputs: right after a designation the catalog may not have them yet.
             if (catalog is { HasInputs: false } && catalogHasInputs) VehicleUnloadedLocked();
+            if (!retry) reassert = UpdateInputsDetachedLocked(catalog!);
             if (catalog is not null) store.MergeCatalog(catalog, now);
             if (!retry)
             {
@@ -593,12 +632,78 @@ public sealed class SimRailMqttClient : IAsyncDisposable
                     else if (resolved.IsKnown) SwapProfileLocked(resolved);
                 }
                 if (profile is not null) connection = ConnectionState.Ready;
+                attach = BeginAttachLocked(now);
             }
             snap = RebuildLocked();
         }
         Raise(snap);
         if (retry) ScheduleCatalogRetry();
+        // Not awaited: the receive path must never wait for the send lock or for another connection.
+        if (reassert) _ = ReassertEmergencyAsync();
+        if (attach is { } token) _ = AttachInputsAsync(token);
         return Task.CompletedTask;
+    }
+
+    // ---- after the game's AI driver ----
+    // The AI moves the handles itself. A write by any client while it drives is ignored and makes the game take no input
+    // at all, also after the AI is switched off, until a new client connects (measured 2026-12-28, INT6).
+
+    /// <summary>
+    /// The handles are no longer where we wrote them: our writes are forgotten, so the control loop writes the current
+    /// demands again. Returns true when a latched emergency brake has to be written again too.
+    /// </summary>
+    private bool StartOverLocked()
+    {
+        store.ForgetWritten();
+        arbiter?.InputsReturned();
+        return arbiter?.Emergency is EmergencyBrakeState.Active or EmergencyBrakeState.RecoveryFailed;
+    }
+
+    /// <summary>Follows whether the game takes input; when it does again, see <see cref="StartOverLocked"/>.</summary>
+    private bool UpdateInputsDetachedLocked(Catalog catalog)
+    {
+        var returned = inputsDetached && !catalog.InputsDetached;
+        inputsDetached = catalog.InputsDetached;
+        return returned && StartOverLocked();
+    }
+
+    /// <summary>The token for <see cref="AttachInputsAsync"/> when it is needed now, otherwise null.</summary>
+    private CancellationToken? BeginAttachLocked(DateTimeOffset now)
+    {
+        // Not while the AI drives: the game would take our input for a moment, against its own driver.
+        if (!inputsDetached || attachingInputs || lifetime is null || IsAiDrivingLocked() != false) return null;
+        if (now - lastAttach < options.CatalogRetryInterval) return null;
+        attachingInputs = true;
+        lastAttach = now;
+        return lifetime.Token;
+    }
+
+    /// <summary>
+    /// Makes the game take MQTT input again once its AI driver is off: any new client connection does that, for all
+    /// clients. The extra connection neither subscribes nor publishes. The catalog requested at the end shows
+    /// whether it worked; if not, the catalog loop leads here again.
+    /// </summary>
+    private async Task AttachInputsAsync(CancellationToken token)
+    {
+        try
+        {
+            // An id of its own: the broker drops the older connection of an id that connects again.
+            await using var extra = extraTransport();
+            if (await extra.TryConnectAsync(options.Host, options.Port, options.ClientId + "-attach", token).ConfigureAwait(false))
+            {
+                await Task.Delay(AttachTime, time, token).ConfigureAwait(false);
+                await extra.DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            await RequestCatalogAsync().ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Stopped, or no second connection possible: the catalog loop tries again while it is needed.
+        }
+        finally
+        {
+            lock (gate) attachingInputs = false;
+        }
     }
 
     // ---- state ----

@@ -1349,6 +1349,24 @@ public class ControlArbiterTests
         Assert.Equal(0f, ValueOf(a.Compute(), ImpulsDrive));
     }
 
+    // The game ignored the sequence (its AI driver was on): nothing was released or unlocked, so it starts over.
+    [Fact]
+    public void Interlock_InputsReturned_StartsOver()
+    {
+        var a = new ControlArbiter(BundledImpuls(), t => values.TryGetValue(t, out var v) ? v : null, clock);
+        a.Engage();
+        a.SetTraction(0.5);
+        values[ImpulsBrakeCyl] = 0f;
+        a.Compute();
+        Ms(500);
+        values[ImpulsBrakeCyl] = 2.0f; // within the grace time: taken for the holding brake
+        Assert.Equal(0.5f, ValueOf(a.Compute(), ImpulsDrive), 4);
+
+        a.InputsReturned();
+
+        Assert.Equal(0.001f, ValueOf(a.Compute(), ImpulsDrive));
+    }
+
     [Fact]
     public void Interlock_AlreadyReleased_HandleAtNeutral_DemandDirectly()
     {

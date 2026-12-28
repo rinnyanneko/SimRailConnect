@@ -39,6 +39,14 @@ public sealed class TopicStore
         }
     }
 
+    /// <summary>Forgets everything we wrote, so that the next catalog supplies the values the game really has.</summary>
+    public void ForgetWritten()
+    {
+        foreach (var pair in _values)
+            if (pair.Value.Source == RawSource.Written)
+                _values.TryRemove(pair);
+    }
+
     private static IEnumerable<CatalogEntry> Concat(Catalog catalog)
     {
         foreach (var e in catalog.Inputs) yield return e;

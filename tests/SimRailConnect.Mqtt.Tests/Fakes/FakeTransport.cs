@@ -34,8 +34,12 @@ internal sealed class FakeTransport : IMqttTransport
     /// <summary>Reply (topic, payload) to deliver after a publish, or null for none.</summary>
     public Func<string, ReadOnlyMemory<byte>, (string Topic, byte[] Payload)?>? AutoReply { get; set; }
 
+    /// <summary>Called with the client id on every connection attempt; may throw.</summary>
+    public Action<string>? Connecting { get; set; }
+
     public Task<bool> TryConnectAsync(string host, int port, string clientId, CancellationToken ct)
     {
+        Connecting?.Invoke(clientId);
         _isConnected = _connectable;
         return Task.FromResult(_connectable);
     }

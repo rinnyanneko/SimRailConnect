@@ -423,6 +423,20 @@ internal sealed class ControlArbiter
         }
     }
 
+    /// <summary>
+    /// The game takes our input again after its AI driver moved the handles or our writes were ignored: the demands still
+    /// hold, but whatever was started with them (departure sequence, release tracking) starts over.
+    /// </summary>
+    public void InputsReturned()
+    {
+        lock (gate)
+        {
+            interlockPhase = InterlockPhase.Idle;
+            releaseTracks.Clear();
+            unknownSince.Clear();
+        }
+    }
+
     public void Reset()
     {
         lock (gate)

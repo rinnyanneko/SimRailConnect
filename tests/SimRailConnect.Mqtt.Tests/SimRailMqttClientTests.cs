@@ -53,9 +53,9 @@ public class SimRailMqttClientTests
         return b;
     }
 
-    private static string CatalogJson(IEnumerable<string> inputs) => JsonSerializer.Serialize(new
+    private static string CatalogJson(IEnumerable<string> inputs, string value = "0") => JsonSerializer.Serialize(new
     {
-        Inputs = inputs.Select(t => new { Topic = t, Type = "float", CurrentValue = "0" }).ToArray(),
+        Inputs = inputs.Select(t => new { Topic = t, Type = "float", CurrentValue = value }).ToArray(),
         Outputs = new[] { new { Topic = "trainset/mass", Type = "float", CurrentValue = "50000" } },
     });
 
@@ -1148,5 +1148,251 @@ public class SimRailMqttClientTests
     {
         await using var client = NewClient();
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.Controls.SetSpeedTargetAsync(kmh));
+    }
+
+    // ---- the game's AI driver (measured on INT6, 2026-12-28, rec-20261228-214853 and rec-20261228-224040) ----
+    // The AI moves the handles itself. A write by any client while it drives is ignored and makes the game take no MQTT
+    // input at all: every input in the catalog has an empty value. Switching the AI off does not change that; a new
+    // client connection does, for all clients.
+
+    private const string BotDriving = "trainset/is_bot_driving";
+
+    private readonly List<FakeTransport> extraConnections = new();
+    private readonly List<string> clientIds = new();
+    private volatile bool inputsAttached = true;
+
+    private int ExtraConnections
+    {
+        get { lock (extraConnections) return extraConnections.Count; }
+    }
+
+    private async Task<SimRailMqttClient> ReadyWithAiAsync(Action? onExtraConnection = null, string designation = "TESTC")
+    {
+        transport.AutoReply = (topic, _) => topic == "request_topics"
+            ? ("request_topics_response", Str(CatalogJson(TestInputs, inputsAttached ? "0" : "")))
+            : null;
+        transport.Connecting = id => clientIds.Add(id);
+        var client = new SimRailMqttClient(
+            new SimRailMqttOptions
+            {
+                ProfileDirectory = Path.Combine(AppContext.BaseDirectory, "TestProfiles", "valid"),
+                TimeProvider = time,
+            },
+            transport,
+            () =>
+            {
+                var extra = new FakeTransport
+                {
+                    Connecting = id =>
+                    {
+                        lock (extraConnections) clientIds.Add(id);
+                        if (onExtraConnection is null) inputsAttached = true;
+                        else onExtraConnection();
+                    },
+                };
+                lock (extraConnections) extraConnections.Add(extra);
+                return extra;
+            });
+        await client.StartAsync(CancellationToken.None);
+        await transport.DeliverAsync(Designation, Str(designation));
+        await WaitUntil(() => client.Current.Connection == ConnectionState.Ready);
+        return client;
+    }
+
+    /// <summary><paramref name="written"/>: some client writes an input while the AI drives.</summary>
+    private Task AiDrivesAsync(bool on, bool written = true)
+    {
+        if (on && written) inputsAttached = false;
+        return transport.DeliverAsync(BotDriving, Num(on ? 1 : 0));
+    }
+
+    private async Task AdvanceAsync(TimeSpan duration)
+    {
+        for (var t = TimeSpan.Zero; t < duration; t += TimeSpan.FromMilliseconds(100))
+        {
+            time.Advance(TimeSpan.FromMilliseconds(100));
+            await Task.Delay(5);
+        }
+    }
+
+    private int InputWrites => transport.Published.Count(p => p.Topic.StartsWith("physics_input_", StringComparison.Ordinal));
+
+    [Fact]
+    public async Task AiDriverOff_GameTakesNoInput_MakesOneExtraConnectionWithoutWriting()
+    {
+        await using var client = await ReadyWithAiAsync();
+        await AiDrivesAsync(true);
+
+        await AiDrivesAsync(false);
+        await AdvanceAsync(TimeSpan.FromSeconds(15));
+
+        Assert.Equal(1, ExtraConnections);
+        Assert.Equal(2, clientIds.Distinct().Count()); // the broker drops a client whose id connects again
+        Assert.Empty(extraConnections[0].Published);
+        Assert.Empty(extraConnections[0].Subscriptions);
+        Assert.False(extraConnections[0].IsConnected);
+        Assert.Equal(0, InputWrites);
+        Assert.Equal(ConnectionState.Ready, client.Current.Connection);
+    }
+
+    [Fact]
+    public async Task AiDriving_MakesNoExtraConnection()
+    {
+        await using var client = await ReadyWithAiAsync();
+
+        await AiDrivesAsync(true);
+        await AdvanceAsync(TimeSpan.FromSeconds(15));
+
+        Assert.Equal(0, ExtraConnections);
+    }
+
+    [Fact]
+    public async Task AiDriverOff_InputsStillTaken_MakesNoExtraConnection()
+    {
+        await using var client = await ReadyWithAiAsync();
+        await AiDrivesAsync(true, written: false);
+
+        await AiDrivesAsync(false);
+        await AdvanceAsync(TimeSpan.FromSeconds(15));
+
+        Assert.Equal(0, ExtraConnections);
+    }
+
+    [Fact]
+    public async Task ExtraConnectionWithoutEffect_IsRepeatedAtTheCatalogRetryInterval()
+    {
+        await using var client = await ReadyWithAiAsync(onExtraConnection: () => { });
+        await AiDrivesAsync(true);
+
+        await AiDrivesAsync(false);
+        await AdvanceAsync(TimeSpan.FromSeconds(10));
+
+        Assert.InRange(ExtraConnections, 3, 6); // every 2 s
+    }
+
+    [Fact]
+    public async Task ExtraConnectionFails_IsRepeated()
+    {
+        var failures = 0;
+        await using var client = await ReadyWithAiAsync(onExtraConnection: () =>
+        {
+            if (Interlocked.Increment(ref failures) < 3) throw new InvalidOperationException("no connection");
+            inputsAttached = true;
+        });
+        await AiDrivesAsync(true);
+
+        await AiDrivesAsync(false);
+        await AdvanceAsync(TimeSpan.FromSeconds(15));
+
+        Assert.Equal(3, ExtraConnections);
+        Assert.Equal(ConnectionState.Ready, client.Current.Connection);
+    }
+
+    [Fact]
+    public async Task InputsBack_DemandTheGameIgnored_IsWrittenAgain()
+    {
+        await using var client = await ReadyWithAiAsync(onExtraConnection: () => { });
+        client.Controls.Engage();
+        await AiDrivesAsync(true);
+        await AiDrivesAsync(false);
+        await client.Controls.SetBrakeAsync(0.5);
+        await TickAsync(client, 3);
+        Assert.Equal(new[] { 0.5f }, ValuesOf(MainBrake)); // the game ignored this one
+
+        inputsAttached = true;
+        await AdvanceAsync(TimeSpan.FromSeconds(6));
+
+        Assert.Equal(new[] { 0.5f, 0.5f }, ValuesOf(MainBrake));
+    }
+
+    [Fact]
+    public async Task AiTakesOver_OldDemandsDoNotComeBack()
+    {
+        await using var client = await ReadyWithAiAsync();
+        client.Controls.Engage();
+        await client.Controls.SetTractionAsync(0.5);
+        await TickAsync(client);
+        var before = InputWrites;
+
+        await AiDrivesAsync(true);
+        await AdvanceAsync(TimeSpan.FromSeconds(1));
+        await AiDrivesAsync(false);
+        await AdvanceAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(before, InputWrites);
+        Assert.True(client.Current.IsEngaged);
+        Assert.Equal(ControlResult.Ok, await client.Controls.SetTractionAsync(0.3));
+        await TickAsync(client);
+        Assert.Equal(0.3f, ValuesOf(Traction).Last());
+    }
+
+    // The AI has moved the handle since: the same demand as before is not a repetition.
+    [Fact]
+    public async Task AiDriverOff_SameDemandAsBefore_IsWritten()
+    {
+        await using var client = await ReadyWithAiAsync();
+        client.Controls.Engage();
+        await client.Controls.SetBrakeAsync(0.5);
+        await TickAsync(client);
+        await AiDrivesAsync(true, written: false);
+        await AiDrivesAsync(false);
+        Assert.Equal(new[] { 0.5f }, ValuesOf(MainBrake));
+
+        await client.Controls.SetBrakeAsync(0.5);
+        await TickAsync(client);
+
+        Assert.Equal(new[] { 0.5f, 0.5f }, ValuesOf(MainBrake));
+    }
+
+    [Fact]
+    public async Task AiDriverOff_LatchedEmergencyBrake_IsWrittenAgain()
+    {
+        await using var client = await ReadyWithAiAsync();
+        await client.Controls.EmergencyBrakeAsync(true);
+        await AiDrivesAsync(true, written: false);
+        Assert.Equal(new[] { 8f }, ValuesOf(MainBrake));
+
+        await AiDrivesAsync(false);
+        await WaitUntil(() => ValuesOf(MainBrake).Count > 1);
+
+        Assert.Equal(new[] { 8f, 8f }, ValuesOf(MainBrake));
+        Assert.Equal(EmergencyBrakeState.Active, client.Current.Emergency);
+    }
+
+    [Fact]
+    public async Task InputsBack_LatchedEmergencyBrake_IsWrittenAgain()
+    {
+        await using var client = await ReadyWithAiAsync(onExtraConnection: () => { });
+        await AiDrivesAsync(true);
+        await AiDrivesAsync(false);
+        Assert.Equal(ControlResult.Ok, await client.Controls.EmergencyBrakeAsync(true));
+        var ignored = ValuesOf(MainBrake);
+        Assert.Single(ignored);
+
+        inputsAttached = true;
+        await AdvanceAsync(TimeSpan.FromSeconds(6));
+
+        Assert.Equal(new[] { ignored[0], ignored[0] }, ValuesOf(MainBrake));
+        Assert.Equal(EmergencyBrakeState.Active, client.Current.Emergency);
+    }
+
+    [Fact]
+    public async Task InputsBack_AfterAFailedRecovery_EmergencyBrakeIsWrittenAgain()
+    {
+        await using var client = await ReadyWithAiAsync(onExtraConnection: () => { }, designation: "TEST1");
+        await AiDrivesAsync(true);
+        await AiDrivesAsync(false);
+        await client.Controls.EmergencyBrakeAsync(true);
+        await transport.DeliverAsync(PipePressure, Num(5));
+        await client.Controls.EmergencyBrakeAsync(false);
+        for (var i = 0; i < 200 && client.Current.Emergency != EmergencyBrakeState.RecoveryFailed; i++)
+            await AdvanceAsync(TimeSpan.FromMilliseconds(100));
+        Assert.Equal(EmergencyBrakeState.RecoveryFailed, client.Current.Emergency);
+        var before = ValuesOf(MainBrake).Count;
+
+        inputsAttached = true;
+        await AdvanceAsync(TimeSpan.FromSeconds(6));
+
+        Assert.Equal(new[] { 5f }, ValuesOf(MainBrake).Skip(before));
     }
 }
