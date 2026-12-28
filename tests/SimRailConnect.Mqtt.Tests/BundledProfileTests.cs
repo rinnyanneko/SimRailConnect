@@ -69,7 +69,12 @@ public class BundledProfileTests
                     Assert.True(props.Any(p => p.Name == "$comment" && p.Value.ValueKind == JsonValueKind.String
                         && p.Value.GetString()!.Length > 0), $"{file}: {path} has no $comment");
                 }
-                foreach (var p in props) AssertCommented(p.Value, file, $"{path}.{p.Name}");
+                foreach (var p in props)
+                {
+                    // The notches of a "positions" mapping share the $comment of the mapping.
+                    if (p.Name == "positions") Assert.True(props.Any(c => c.Name == "$comment"), $"{file}: {path} has no $comment");
+                    else AssertCommented(p.Value, file, $"{path}.{p.Name}");
+                }
                 break;
             case JsonValueKind.Array:
                 var i = 0;
@@ -183,6 +188,69 @@ public class BundledProfileTests
         var wait = Assert.IsType<WaitUntilStep>(p.Commands.EmergencyRecovery[2]);
         Assert.Equal(new Condition("physics_output_impuls/pipe_pressure", ConditionOp.Gte, 4.7f), wait.Until);
         Assert.Equal(30000, wait.TimeoutMs);
+    }
+
+    // Designation as the game pushes it (measured) or as the server train list names the vehicle.
+    [Theory]
+    [InlineData("163", "163")]
+    [InlineData("163_040-9", "163")]
+    [InlineData("36wed", "impuls")]
+    [InlineData("ED250-018", "ed250")]
+    [InlineData("EU07-092", "eu07")]
+    [InlineData("EP07-174", "eu07")]
+    [InlineData("EP08-013", "eu07")]
+    [InlineData("ET22-1163", "et22")]
+    [InlineData("EN57-1316", "en57")]
+    [InlineData("EN71-015", "en57")]
+    [InlineData("E6ACTa-016", "e6act")]
+    [InlineData("E6ACTadb-027", "e6act")]
+    [InlineData("ET25-002", "e6act")]
+    [InlineData("EN76-006", "elf")]
+    [InlineData("EN96-001", "elf")]
+    public void Bundled_DesignationResolves(string designation, string id) => Assert.Equal(id, Effective(designation).Id);
+
+    [Fact]
+    public void Bundled_EveryVehicleHasSpeedTractionBrakeAndEmergency()
+    {
+        foreach (var v in ProfileLoader.LoadVehicles(null))
+        {
+            Assert.True(v.Readings.ContainsKey(ReadingKeys.Speed), $"{v.Id}: no speed");
+            Assert.True(v.Commands.Traction.Count > 0 || v.Commands.SpeedRegulator is not null, $"{v.Id}: no traction");
+            Assert.True(v.Commands.Brake.Count > 0, $"{v.Id}: no brake");
+            Assert.True(v.Commands.Emergency is not null, $"{v.Id}: no emergency brake");
+            Assert.True(v.Commands.EmergencyRecovery.Count > 0, $"{v.Id}: no emergency recovery");
+        }
+    }
+
+    [Fact]
+    public void Bundled_EveryTopicIsDeclaredByTheGame()
+    {
+        var declared = new HashSet<string>(File.ReadLines(Path.Combine(AppContext.BaseDirectory, "DeclaredTopics.txt"))
+            .Where(l => l.Length > 0 && l[0] != '#')
+            .Select(l => l.Split(": ", 2))
+            .SelectMany(p => p[1].Split(' ').Select(name => $"{p[0]}/{name}")));
+        foreach (var name in EmbeddedProfileNames().Where(n => !n.EndsWith("general.json", StringComparison.Ordinal)))
+        {
+            using var doc = JsonDocument.Parse(ReadEmbedded(name));
+            Walk(doc.RootElement, name);
+        }
+
+        void Walk(JsonElement e, string path)
+        {
+            if (e.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var p in e.EnumerateObject())
+                {
+                    if (p.Name is "topic" or "feedback" && p.Value.ValueKind == JsonValueKind.String)
+                        Assert.True(declared.Contains(p.Value.GetString()!), $"{path}.{p.Name}: {p.Value.GetString()} is not declared by the game");
+                    else Walk(p.Value, $"{path}.{p.Name}");
+                }
+            }
+            else if (e.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in e.EnumerateArray()) Walk(item, path);
+            }
+        }
     }
 
     [Fact]

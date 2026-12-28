@@ -1,0 +1,115 @@
+{
+  "$schema": "../profile.schema.json",
+  "$comment": "EN57 and EN71 (\"Kibel\"). Vehicle names from the public server train list (2026-12-28). Handle values: wiki MQTT/Trains/Kibel (read 2026-12-28), not measured.",
+  "id": "en57",
+  "designations": ["EN57", "EN71"],
+  "topicPrefixes": ["physics_input_en57/", "physics_output_en57/"],
+  "readings": {
+    "speed": {
+      "$comment": "km/h as in the EN76 and 36WEd recordings of 2026-12-12 (same field name); not measured on this vehicle. Declared by the game (build of 2026-12-24).",
+      "topic": "physics_output_en57/velocity",
+      "scale": 1
+    },
+    "odometer": {
+      "$comment": "metres as in the EN76 and 36WEd recordings of 2026-12-12 (same field name); not measured on this vehicle.",
+      "topic": "physics_output_en57/odometer",
+      "scale": 1
+    },
+    "brakeCylinder": {
+      "$comment": "bar: wiki MQTT/Trains/Kibel (read 2026-12-28), not measured.",
+      "topic": "physics_output_en57/brake_cylinder1_pressure",
+      "scale": 1
+    },
+    "brakePipe": {
+      "$comment": "bar: wiki MQTT/Trains/Kibel (read 2026-12-28), not measured.",
+      "topic": "physics_output_en57/pipe_pressure",
+      "scale": 1
+    }
+  },
+  "handles": {
+    "main_controller": {
+      "$comment": "main controller, 0 to 6 in whole notches: wiki MQTT/Trains/Kibel (read 2026-12-28), not measured. Running = 0.",
+      "topic": "physics_input_en57/main_controller",
+      "runningValue": 0
+    },
+    "main_brake": {
+      "$comment": "brake valve: 0 EP release, 1 EP running, 2 running, 3 EP brake, 4 pneumatic running, 5 pneumatic hold, 5.6 pneumatic brake, 6 emergency, 7 off: wiki MQTT/Trains/Kibel (read 2026-12-28), not measured. The pneumatic positions are used because they work with the EP brake switched off. Running = 4.",
+      "topic": "physics_input_en57/main_brake",
+      "runningValue": 4
+    }
+  },
+  "commands": {
+    "traction": [
+      {
+        "$comment": "main controller; the vehicle notches up by itself.",
+        "handle": "main_controller",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "positions",
+          "$comment": "notch n = level n/6: wiki MQTT/Trains/Kibel (read 2026-12-28), not measured.",
+          "rounding": "nearest",
+          "positions": [
+            { "value": 0, "level": 0.0 },
+            { "value": 1, "level": 0.166667 },
+            { "value": 2, "level": 0.333333 },
+            { "value": 3, "level": 0.5 },
+            { "value": 4, "level": 0.666667 },
+            { "value": 5, "level": 0.833333 },
+            { "value": 6, "level": 1.0 }
+          ]
+        }
+      }
+    ],
+    "brake": [
+      {
+        "$comment": "service brake with the pneumatic valve positions.",
+        "handle": "main_brake",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "stepped",
+          "$comment": "4 running (release), 5 hold, 5.6 brake: wiki MQTT/Trains/Kibel (read 2026-12-28), not measured. feedbackMax 3.8 bar and deadband 0.2 bar are assumptions.",
+          "decrease": 4,
+          "hold": 5,
+          "increase": 5.6,
+          "released": 4,
+          "feedback": [
+            {
+              "$comment": "brake cylinder pressure, bar.",
+              "topic": "physics_output_en57/brake_cylinder1_pressure",
+              "weight": 1
+            }
+          ],
+          "feedbackMax": 3.8,
+          "deadband": 0.2,
+          "unknownFeedbackMs": 2000
+        }
+      }
+    ],
+    "emergency": {
+      "$comment": "emergency position 6: wiki MQTT/Trains/Kibel (read 2026-12-28), not measured.",
+      "handle": "main_brake",
+      "value": 6
+    },
+    "emergencyRecovery": [
+      {
+        "kind": "set",
+        "$comment": "back to pneumatic running (4), which recharges the pipe. Not measured.",
+        "handle": "main_brake",
+        "value": 4
+      },
+      {
+        "kind": "waitUntil",
+        "$comment": "wait for the recharged brake pipe; 60 s timeout. Not measured.",
+        "until": {
+          "$comment": "pipe pressure, bar; 4.7 as measured on the 36WEd.",
+          "topic": "physics_output_en57/pipe_pressure",
+          "op": "gte",
+          "value": 4.7
+        },
+        "timeoutMs": 60000
+      }
+    ]
+  }
+}

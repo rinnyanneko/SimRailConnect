@@ -193,6 +193,7 @@ public static class ProfileValidator
                     if (!(st.FeedbackMax > 0)) Fail($"{p}.feedbackMax", "feedbackMax must be > 0");
                     if (!(st.Deadband >= 0)) Fail($"{p}.deadband", "deadband must be >= 0");
                     RequirePositive(st.ReleaseStallMs, $"{p}.releaseStallMs");
+                    if (st.UnknownFeedbackMs < 0) Fail($"{p}.unknownFeedbackMs", "must be 0 or more");
                     if (st.Released is { } released && !float.IsFinite(released)) Fail($"{p}.released", "must be a finite number");
                     break;
                 default:

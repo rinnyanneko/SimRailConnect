@@ -28,6 +28,8 @@ internal sealed class ControlArbiter
 
     // Release-stall tracking per stepped handle (see SteppedValueLocked). Cleared when a demand value changes and by Release, EB and Reset.
     private readonly Dictionary<string, ReleaseTrack> releaseTracks = new();
+    // Since when a stepped mapping has been increased without knowing its feedback (UnknownFeedbackMs).
+    private readonly Dictionary<SteppedMapping, DateTimeOffset> unknownSince = new(ReferenceEqualityComparer.Instance);
 
     // Stepped brake handles whose last computed value was Decrease (still releasing, not stalled). While any is, the
     // speed regulator lever is held at stop (R15). Physical state: Engage does not clear it.
@@ -125,6 +127,7 @@ internal sealed class ControlArbiter
             tractionDemand = null;
             brakeDemand = null;
             releaseTracks.Clear();
+            unknownSince.Clear();
             autoRelease = false;
             interlockPhase = InterlockPhase.Idle;
             releasingBrakes.Clear(); // stepped brakes are written Hold below (or stay at EB)
@@ -249,6 +252,7 @@ internal sealed class ControlArbiter
             autoRelease = false;
             interlockPhase = InterlockPhase.Idle;
             releaseTracks.Clear();
+            unknownSince.Clear();
             releasingBrakes.Clear();
             return (ControlResult.Ok, EmergencyWritesLocked());
         }
@@ -294,6 +298,7 @@ internal sealed class ControlArbiter
 
             emergency = EmergencyBrakeState.Off;
             releaseTracks.Clear();
+            unknownSince.Clear();
             // User decision (acceptance 2026-12-12): a completed EB release zeroes every demand. Engagement stays;
             // the pre-EB demands are never handed back (a stale full brake or traction must not come back on its own).
             tractionDemand = engaged ? 0 : null;
@@ -425,6 +430,7 @@ internal sealed class ControlArbiter
             autoRelease = false;
             interlockPhase = InterlockPhase.Idle;
             releaseTracks.Clear();
+            unknownSince.Clear();
             releasingBrakes.Clear();
             regulator?.Clear();
         }
@@ -588,6 +594,17 @@ internal sealed class ControlArbiter
         stalled = false;
         var fb = SteppedController.Feedback(s, read);
         var next = SteppedController.Next(s, level, fb);
+        if (level <= 0 || fb is { } known && !double.IsNaN(known))
+        {
+            unknownSince.Remove(s);
+        }
+        else if (s.UnknownFeedbackMs > 0 && level < 1)
+        {
+            // A changed demand does not restart the time: a caller that ramps its demand must not run away.
+            var started = time.GetUtcNow();
+            if (!unknownSince.TryAdd(s, started)) started = unknownSince[s];
+            if ((time.GetUtcNow() - started).TotalMilliseconds < s.UnknownFeedbackMs) return s.Increase;
+        }
         if (level <= 0 && s.Released is not null)
         {
             // The running position is stable: nothing to regulate and nothing to stall.

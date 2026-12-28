@@ -17,6 +17,7 @@
   <ItemGroup>
     <Content Include="../fixtures/*.jsonl" Link="fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="TestProfiles/**/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="DeclaredTopics.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../src/SimRailConnect.Mqtt/Profiles/profile.schema.json" Link="profile.schema.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>

@@ -72,6 +72,9 @@ public enum PositionRounding
 /// <see cref="ReleaseStallMs"/>, the controller writes <see cref="Hold"/> once and stops until the demand changes.
 /// <see cref="Released"/> is for handles with a separate running (or neutral) position: demand 0 writes it directly,
 /// without looking at the feedback. Without it, demand 0 writes Decrease until the feedback is near 0 and then Hold.
+/// <see cref="UnknownFeedbackMs"/> is how long a demand between 0 and 1 writes <see cref="Increase"/> while the feedback
+/// is unknown (0: never, it holds): the game does not repeat values that have not changed, so after connecting to a
+/// running session the feedback of a standing train only becomes known once the handle has moved it.
 /// </summary>
 public sealed record SteppedMapping(
     float Decrease,
@@ -81,7 +84,8 @@ public sealed record SteppedMapping(
     double FeedbackMax,
     double Deadband,
     int ReleaseStallMs = 3000,
-    float? Released = null) : HandleMapping;
+    float? Released = null,
+    int UnknownFeedbackMs = 0) : HandleMapping;
 
 /// <summary>One weighted term of a stepped handle's feedback.</summary>
 public sealed record FeedbackTerm(string Topic, double Weight);

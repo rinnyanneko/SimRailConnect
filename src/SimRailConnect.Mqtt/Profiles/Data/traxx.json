@@ -1,0 +1,123 @@
+{
+  "$schema": "../profile.schema.json",
+  "$comment": "Traxx: E186, EU43 and the diesel BR285 share the class traxx_e186. Designation 'E186-134' measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545); EU43 and BR285: vehicle names from the public server train list (2026-12-28).",
+  "id": "traxx",
+  "designations": ["E186", "EU43", "BR285"],
+  "topicPrefixes": ["physics_input_traxx_e186/", "physics_output_traxx_e186/"],
+  "readings": {
+    "speed": {
+      "$comment": "km/h, measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545): 4.45 on average while the signal came 1.236 m closer per second.",
+      "topic": "physics_output_traxx_e186/velocity",
+      "scale": 1
+    },
+    "odometer": {
+      "$comment": "metres, measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545): +21.8 m while the signal distance fell by 21.6 m.",
+      "topic": "physics_output_traxx_e186/odometer",
+      "scale": 1
+    },
+    "brakeCylinder": {
+      "$comment": "bar, measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545): 0 released to 3.78.",
+      "topic": "physics_output_traxx_e186/brake_cylinder1_pressure",
+      "scale": 1
+    },
+    "brakePipe": {
+      "$comment": "bar, measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545): 5.0 released, 0 in emergency.",
+      "topic": "physics_output_traxx_e186/pipe_pressure",
+      "scale": 1
+    },
+    "parkingBrakeActive": {
+      "$comment": "0 with the parking brake off, measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545); 1 = on: wiki MQTT/Trains/Traxx (read 2026-12-28), not measured.",
+      "topic": "physics_output_traxx_e186/spring_brake_active"
+    }
+  },
+  "handles": {
+    "drive_handle": {
+      "$comment": "0 to 2 electric brake, 3 neutral, 4 less, 5 hold, 6 more, 7 maximum power: wiki; 3 to 6 measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545). The game accepts any value without snapping. Running = 3.",
+      "topic": "physics_input_general/drive_handle",
+      "runningValue": 3
+    },
+    "main_brake": {
+      "$comment": "0 high flow, 1 running, 2 decrease, 3 hold, 4 increase, 5 emergency; 1 to 5 measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545). Running = 1.",
+      "topic": "physics_input_general/main_brake",
+      "runningValue": 1
+    }
+  },
+  "commands": {
+    "traction": [
+      {
+        "$comment": "stepped master controller, regulated on the motor power.",
+        "handle": "drive_handle",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "stepped",
+          "$comment": "4 less, 5 hold, 6 more, measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545): 6 raises the power by about 0.13 per second. 0 goes straight to neutral (3).",
+          "decrease": 4,
+          "hold": 5,
+          "increase": 6,
+          "released": 3,
+          "feedback": [
+            {
+              "$comment": "motor power, 0 to 1 (negative while braking electrically), measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545).",
+              "topic": "physics_output_traxx_e186/motor1_actual_power_pct",
+              "weight": 1
+            }
+          ],
+          "feedbackMax": 1,
+          "deadband": 0.04,
+          "unknownFeedbackMs": 2000
+        }
+      }
+    ],
+    "brake": [
+      {
+        "$comment": "train brake valve; the electric brake follows it by itself. The direct brake (local_brake) is not used.",
+        "handle": "main_brake",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "stepped",
+          "$comment": "2 decrease, 3 hold, 4 increase, measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545). 0 goes to running (1): hold would lap the pipe. feedbackMax: 3.78 bar measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545). deadband 0.2 bar is an assumption.",
+          "decrease": 2,
+          "hold": 3,
+          "increase": 4,
+          "released": 1,
+          "feedback": [
+            {
+              "$comment": "brake cylinder pressure, bar.",
+              "topic": "physics_output_traxx_e186/brake_cylinder1_pressure",
+              "weight": 1
+            }
+          ],
+          "feedbackMax": 3.8,
+          "deadband": 0.2,
+          "unknownFeedbackMs": 2000
+        }
+      }
+    ],
+    "emergency": {
+      "$comment": "emergency position 5, measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545): the pipe is empty after about 3 s.",
+      "handle": "main_brake",
+      "value": 5
+    },
+    "emergencyRecovery": [
+      {
+        "kind": "set",
+        "$comment": "running (1) recharges the pipe, measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545).",
+        "handle": "main_brake",
+        "value": 1
+      },
+      {
+        "kind": "waitUntil",
+        "$comment": "0 to 4.95 bar in about 15 s, measured 2026-12-28 (single player, E186-134, simrail-mqtt-20261228-102545); 60 s timeout.",
+        "until": {
+          "$comment": "pipe pressure, bar.",
+          "topic": "physics_output_traxx_e186/pipe_pressure",
+          "op": "gte",
+          "value": 4.7
+        },
+        "timeoutMs": 60000
+      }
+    ]
+  }
+}

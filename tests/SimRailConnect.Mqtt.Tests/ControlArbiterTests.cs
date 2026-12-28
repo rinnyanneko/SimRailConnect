@@ -1581,4 +1581,62 @@ public class ControlArbiterTests
         Assert.Equal(3f, ValueOf(a.Compute(), DriveHandle)); // braking cuts traction at once
         Assert.Equal(3f, ValueOf(a.EmergencyOn().Item2, DriveHandle));
     }
+
+    // The game never repeats a value that has not changed, so after connecting mid-session the feedback of a standing
+    // train stays unknown until the handle moves it (measured on the E186, 2026-12-28: motor power 0 was never pushed).
+    [Theory]
+    [InlineData(null)]
+    [InlineData(float.NaN)]
+    public void UnknownFeedback_IncreasesForLimitedTimeThenHolds(float? feedback)
+    {
+        var a = CreateTimed("stepped-released.json");
+        values["physics_output_test/tractive_force"] = feedback;
+        a.Engage();
+        a.SetTraction(0.5);
+        Assert.Equal(6f, ValueOf(a.Compute(), DriveHandle)); // increase, to make the game push a value
+        clock.Advance(TimeSpan.FromMilliseconds(1900));
+        a.SetTraction(0.6); // a changed demand does not restart the time
+        Assert.Equal(6f, ValueOf(a.Compute(), DriveHandle));
+        clock.Advance(TimeSpan.FromMilliseconds(200));
+        Assert.Equal(5f, ValueOf(a.Compute(), DriveHandle)); // no feedback after 2 s: hold, never run away
+        clock.Advance(TimeSpan.FromSeconds(60));
+        a.SetTraction(0.7);
+        Assert.Equal(5f, ValueOf(a.Compute(), DriveHandle));
+    }
+
+    [Fact]
+    public void UnknownFeedback_BecomesKnown_RegulatesAndRearms()
+    {
+        var a = CreateTimed("stepped-released.json");
+        a.Engage();
+        a.SetTraction(0.5);
+        Assert.Equal(6f, ValueOf(a.Compute(), DriveHandle));
+        values["physics_output_test/tractive_force"] = 150f;
+        clock.Advance(TimeSpan.FromSeconds(3));
+        Assert.Equal(5f, ValueOf(a.Compute(), DriveHandle)); // at the target
+        values["physics_output_test/tractive_force"] = 200f;
+        Assert.Equal(4f, ValueOf(a.Compute(), DriveHandle));
+        values.Remove("physics_output_test/tractive_force");
+        Assert.Equal(6f, ValueOf(a.Compute(), DriveHandle)); // unknown again: a new limited attempt
+    }
+
+    [Fact]
+    public void UnknownFeedback_BrakeIncreasesToo_ZeroDemandDoesNot()
+    {
+        var a = CreateTimed("stepped-released.json");
+        a.Engage();
+        a.SetBrake(0.3);
+        Assert.Equal(4f, ValueOf(a.Compute(), MainBrake));
+        a.SetBrake(0);
+        Assert.Equal(1f, ValueOf(a.Compute(), MainBrake));
+    }
+
+    [Fact]
+    public void UnknownFeedback_WithoutTheOption_Holds()
+    {
+        var a = CreateTimed("stepped-shared.json");
+        a.Engage();
+        a.SetBrake(0.25); // half of the stepped segment
+        Assert.Equal(1f, ValueOf(a.Compute(), MainBrake));
+    }
 }

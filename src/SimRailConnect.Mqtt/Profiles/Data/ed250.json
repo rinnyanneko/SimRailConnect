@@ -1,0 +1,123 @@
+{
+  "$schema": "../profile.schema.json",
+  "$comment": "ED250 Pendolino. Designation 'ED250-018' and topic prefixes measured 2026-12-28 (single player, ED250-018, simrail-mqtt-20261228-101033). The game declares no odometer topic for it.",
+  "id": "ed250",
+  "designations": ["ED250"],
+  "topicPrefixes": ["physics_input_ed250/", "physics_output_ed250/"],
+  "readings": {
+    "speed": {
+      "$comment": "km/h as in the EN76 and 36WEd recordings of 2026-12-12 (same field name); not measured on this vehicle. Declared by the game (build of 2026-12-24).",
+      "topic": "physics_output_ed250/velocity",
+      "scale": 1
+    },
+    "brakeCylinder": {
+      "$comment": "measured 2026-12-28 (single player, ED250-018, simrail-mqtt-20261228-101033): bar, 0 released to 3.24 at full service and emergency.",
+      "topic": "physics_output_ed250/brake_cylinder1_pressure",
+      "scale": 1
+    },
+    "brakePipe": {
+      "$comment": "measured 2026-12-28 (single player, ED250-018, simrail-mqtt-20261228-101033): bar, 5.0 released, 3.4 at full service, 0 in emergency.",
+      "topic": "physics_output_ed250/pipe_pressure",
+      "scale": 1
+    },
+    "parkingBrakeActive": {
+      "$comment": "measured 2026-12-28 (single player, ED250-018, simrail-mqtt-20261228-101033): 1 with the parking brake on, 0 about 2 s after spring_brake_rq = -1.",
+      "topic": "physics_output_ed250/spring_brake_active"
+    }
+  },
+  "handles": {
+    "drive_handle": {
+      "$comment": "traction handle: 0 to 1 is accepted, anything outside is clamped; measured 2026-12-28 (single player, ED250-018, simrail-mqtt-20261228-101033). Running = 0.",
+      "topic": "physics_input_general/drive_handle",
+      "runningValue": 0
+    },
+    "main_brake": {
+      "$comment": "brake handle, measured 2026-12-28 (single player, ED250-018, simrail-mqtt-20261228-101033): it stays only at 0, 1, 2, 2.7 to 6 and 7. EVERY OTHER VALUE (2.5 and 2.6 too, which the wiki lists as electric brake) JUMPS TO 7, the emergency brake. 0 off, 1 fill, 2 running. Running = 2.",
+      "topic": "physics_input_general/main_brake",
+      "runningValue": 2
+    }
+  },
+  "commands": {
+    "tractionInterlock": {
+      "$comment": "user, 2026-12-12: like the 36WEd, traction applied before the brakes are released locks traction until drive_handle is back at 0. So traction waits at 0 until the brake cylinder is empty. 0.1 bar and 500 ms are taken over from the 36WEd, not measured here.",
+      "feedback": "physics_output_ed250/brake_cylinder1_pressure",
+      "releasedAtOrBelow": 0.1,
+      "releaseValue": 0,
+      "unlockValue": 0,
+      "unlockMs": 500
+    },
+    "traction": [
+      {
+        "$comment": "traction handle.",
+        "handle": "drive_handle",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "range",
+          "$comment": "the handle takes 0 to 1 in any step.",
+          "segments": [
+            {
+              "$comment": "0 -> 0 ... 1 -> 1 (full traction); measured 2026-12-28 (single player, ED250-018, simrail-mqtt-20261228-101033).",
+              "inFrom": 0,
+              "inTo": 1,
+              "outFrom": 0,
+              "outTo": 1
+            }
+          ]
+        }
+      }
+    ],
+    "brake": [
+      {
+        "$comment": "service brake (electric and air, blended by the vehicle) on the brake handle.",
+        "handle": "main_brake",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "range",
+          "$comment": "cylinder pressure at standstill, measured 2026-12-28 (single player, ED250-018, simrail-mqtt-20261228-101033): 2.7 -> 0.70, 3 -> 0.77, 3.4 -> 1.14, 4 -> 1.85, 4.5 -> 2.30, 5.5 -> 3.2, 6 -> 3.24 bar.",
+          "segments": [
+            {
+              "$comment": "0 -> running.",
+              "inFrom": 0,
+              "inTo": 0,
+              "outFrom": 2,
+              "outTo": 2
+            },
+            {
+              "$comment": "lightest position that holds (2.7) to full service (6).",
+              "inFrom": 0.01,
+              "inTo": 1,
+              "outFrom": 2.7,
+              "outTo": 6
+            }
+          ]
+        }
+      }
+    ],
+    "emergency": {
+      "$comment": "emergency position 7, measured 2026-12-28 (single player, ED250-018, simrail-mqtt-20261228-101033): the pipe is empty after about 4 s.",
+      "handle": "main_brake",
+      "value": 7
+    },
+    "emergencyRecovery": [
+      {
+        "kind": "set",
+        "$comment": "back to running (2): the pipe lock lamp goes off by itself, the unlock button is not needed; measured 2026-12-28 (single player, ED250-018, simrail-mqtt-20261228-101033).",
+        "handle": "main_brake",
+        "value": 2
+      },
+      {
+        "kind": "waitUntil",
+        "$comment": "the pipe is recharged from 0 to 4.9 bar in about 18 s, measured 2026-12-28 (single player, ED250-018, simrail-mqtt-20261228-101033); 60 s timeout.",
+        "until": {
+          "$comment": "pipe pressure, bar.",
+          "topic": "physics_output_ed250/pipe_pressure",
+          "op": "gte",
+          "value": 4.7
+        },
+        "timeoutMs": 60000
+      }
+    ]
+  }
+}

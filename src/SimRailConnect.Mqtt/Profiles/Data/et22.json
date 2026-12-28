@@ -1,0 +1,166 @@
+{
+  "$schema": "../profile.schema.json",
+  "$comment": "ET22 (type 201E). Vehicle names from the public server train list (2026-12-28). Handle values: wiki MQTT/Trains/201E (read 2026-12-28), not measured.",
+  "id": "et22",
+  "designations": ["ET22"],
+  "topicPrefixes": ["physics_input_et22/", "physics_output_et22/"],
+  "readings": {
+    "speed": {
+      "$comment": "km/h as in the EN76 and 36WEd recordings of 2026-12-12 (same field name); not measured on this vehicle. Declared by the game (build of 2026-12-24).",
+      "topic": "physics_output_et22/velocity",
+      "scale": 1
+    },
+    "odometer": {
+      "$comment": "metres as in the EN76 and 36WEd recordings of 2026-12-12 (same field name); not measured on this vehicle.",
+      "topic": "physics_output_et22/odometer",
+      "scale": 1
+    },
+    "brakeCylinder": {
+      "$comment": "bar: wiki MQTT/Trains/201E (read 2026-12-28), not measured.",
+      "topic": "physics_output_et22/brake_cylinder1_pressure",
+      "scale": 1
+    },
+    "brakePipe": {
+      "$comment": "bar: wiki MQTT/Trains/201E (read 2026-12-28), not measured.",
+      "topic": "physics_output_et22/pipe_pressure",
+      "scale": 1
+    }
+  },
+  "handles": {
+    "main_controller": {
+      "$comment": "main controller, 0 to 48 in whole notches: wiki MQTT/Trains/201E (read 2026-12-28), not measured. Running = 0.",
+      "topic": "physics_input_et22/main_controller",
+      "runningValue": 0
+    },
+    "main_brake": {
+      "$comment": "train brake valve: 0 off, 1 fill, 2 running, 3 initial, 3.5 to 5.5 braking, 6 full service, 7 re-application, 8 emergency: wiki MQTT/Trains/201E (read 2026-12-28), not measured. Running = 2.",
+      "topic": "physics_input_et22/main_brake",
+      "runningValue": 2
+    }
+  },
+  "commands": {
+    "traction": [
+      {
+        "$comment": "main controller. The level is only the share of the 48 notches: the library neither notches up slowly nor avoids the resistor notches, the caller has to.",
+        "handle": "main_controller",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "positions",
+          "$comment": "notch n = level n/48: wiki MQTT/Trains/201E (read 2026-12-28), not measured.",
+          "rounding": "nearest",
+          "positions": [
+            { "value": 0, "level": 0.0 },
+            { "value": 1, "level": 0.020833 },
+            { "value": 2, "level": 0.041667 },
+            { "value": 3, "level": 0.0625 },
+            { "value": 4, "level": 0.083333 },
+            { "value": 5, "level": 0.104167 },
+            { "value": 6, "level": 0.125 },
+            { "value": 7, "level": 0.145833 },
+            { "value": 8, "level": 0.166667 },
+            { "value": 9, "level": 0.1875 },
+            { "value": 10, "level": 0.208333 },
+            { "value": 11, "level": 0.229167 },
+            { "value": 12, "level": 0.25 },
+            { "value": 13, "level": 0.270833 },
+            { "value": 14, "level": 0.291667 },
+            { "value": 15, "level": 0.3125 },
+            { "value": 16, "level": 0.333333 },
+            { "value": 17, "level": 0.354167 },
+            { "value": 18, "level": 0.375 },
+            { "value": 19, "level": 0.395833 },
+            { "value": 20, "level": 0.416667 },
+            { "value": 21, "level": 0.4375 },
+            { "value": 22, "level": 0.458333 },
+            { "value": 23, "level": 0.479167 },
+            { "value": 24, "level": 0.5 },
+            { "value": 25, "level": 0.520833 },
+            { "value": 26, "level": 0.541667 },
+            { "value": 27, "level": 0.5625 },
+            { "value": 28, "level": 0.583333 },
+            { "value": 29, "level": 0.604167 },
+            { "value": 30, "level": 0.625 },
+            { "value": 31, "level": 0.645833 },
+            { "value": 32, "level": 0.666667 },
+            { "value": 33, "level": 0.6875 },
+            { "value": 34, "level": 0.708333 },
+            { "value": 35, "level": 0.729167 },
+            { "value": 36, "level": 0.75 },
+            { "value": 37, "level": 0.770833 },
+            { "value": 38, "level": 0.791667 },
+            { "value": 39, "level": 0.8125 },
+            { "value": 40, "level": 0.833333 },
+            { "value": 41, "level": 0.854167 },
+            { "value": 42, "level": 0.875 },
+            { "value": 43, "level": 0.895833 },
+            { "value": 44, "level": 0.916667 },
+            { "value": 45, "level": 0.9375 },
+            { "value": 46, "level": 0.958333 },
+            { "value": 47, "level": 0.979167 },
+            { "value": 48, "level": 1.0 }
+          ]
+        }
+      }
+    ],
+    "brake": [
+      {
+        "$comment": "service brake on the train brake valve.",
+        "handle": "main_brake",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "range",
+          "$comment": "wiki MQTT/Trains/201E (read 2026-12-28), not measured.",
+          "segments": [
+            {
+              "$comment": "0 -> running.",
+              "inFrom": 0,
+              "inTo": 0,
+              "outFrom": 2,
+              "outTo": 2
+            },
+            {
+              "$comment": "the continuous braking range.",
+              "inFrom": 0.01,
+              "inTo": 0.99,
+              "outFrom": 3.5,
+              "outTo": 5.5
+            },
+            {
+              "$comment": "full service.",
+              "inFrom": 1,
+              "inTo": 1,
+              "outFrom": 6,
+              "outTo": 6
+            }
+          ]
+        }
+      }
+    ],
+    "emergency": {
+      "$comment": "emergency position 8: wiki MQTT/Trains/201E (read 2026-12-28), not measured.",
+      "handle": "main_brake",
+      "value": 8
+    },
+    "emergencyRecovery": [
+      {
+        "kind": "set",
+        "$comment": "back to running (2), which recharges the pipe. Not measured.",
+        "handle": "main_brake",
+        "value": 2
+      },
+      {
+        "kind": "waitUntil",
+        "$comment": "wait for the recharged brake pipe; 60 s timeout. Not measured.",
+        "until": {
+          "$comment": "pipe pressure, bar; 4.7 as measured on the 36WEd.",
+          "topic": "physics_output_et22/pipe_pressure",
+          "op": "gte",
+          "value": 4.7
+        },
+        "timeoutMs": 60000
+      }
+    ]
+  }
+}

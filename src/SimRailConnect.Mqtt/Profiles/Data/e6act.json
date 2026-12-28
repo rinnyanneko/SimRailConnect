@@ -1,0 +1,123 @@
+{
+  "$schema": "../profile.schema.json",
+  "$comment": "Dragon 2: ET25 / E6ACTa and the dual-mode E6ACTadb. Vehicle names from the public server train list (2026-12-28). Handle values: wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured.",
+  "id": "e6act",
+  "designations": ["E6ACTa", "E6ACTadb", "E6ACT", "ET25"],
+  "topicPrefixes": ["physics_input_e6act/", "physics_output_e6act/"],
+  "readings": {
+    "speed": {
+      "$comment": "km/h as in the EN76 and 36WEd recordings of 2026-12-12 (same field name); not measured on this vehicle. Declared by the game (build of 2026-12-24).",
+      "topic": "physics_output_e6act/velocity",
+      "scale": 1
+    },
+    "odometer": {
+      "$comment": "metres as in the EN76 and 36WEd recordings of 2026-12-12 (same field name); not measured on this vehicle.",
+      "topic": "physics_output_e6act/odometer",
+      "scale": 1
+    },
+    "brakeCylinder": {
+      "$comment": "bar: wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured.",
+      "topic": "physics_output_e6act/brake_cylinder1_pressure",
+      "scale": 1
+    },
+    "brakePipe": {
+      "$comment": "bar: wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured.",
+      "topic": "physics_output_e6act/pipe_pressure",
+      "scale": 1
+    },
+    "parkingBrakeActive": {
+      "$comment": "spring brake 0 off / 0.5 releasing / 1 on: wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured.",
+      "topic": "physics_output_e6act/spring_brake_active"
+    }
+  },
+  "handles": {
+    "drive_handle": {
+      "$comment": "master controller -1 (electric brake) to 1 (traction): wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured. Only the traction half is used. Running = 0.",
+      "topic": "physics_input_general/drive_handle",
+      "runningValue": 0
+    },
+    "main_brake": {
+      "$comment": "train brake valve: 0 high flow, 1 decrease, 2 hold, 3 increase, 4 emergency: wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured. Running = 2.",
+      "topic": "physics_input_general/main_brake",
+      "runningValue": 2
+    }
+  },
+  "commands": {
+    "traction": [
+      {
+        "$comment": "traction half of the master controller.",
+        "handle": "drive_handle",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "range",
+          "$comment": "wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured.",
+          "segments": [
+            {
+              "$comment": "0 -> 0 (neutral) ... 1 -> 1 (full traction).",
+              "inFrom": 0,
+              "inTo": 1,
+              "outFrom": 0,
+              "outTo": 1
+            }
+          ]
+        }
+      }
+    ],
+    "brake": [
+      {
+        "$comment": "train brake; the electric brake on drive_handle is not used, it only brakes the locomotive.",
+        "handle": "main_brake",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "stepped",
+          "$comment": "1 decrease, 2 hold, 3 increase: wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured. feedbackMax 3.8 bar and deadband 0.2 bar are assumptions.",
+          "decrease": 1,
+          "hold": 2,
+          "increase": 3,
+          "feedback": [
+            {
+              "$comment": "brake cylinder pressure, bar.",
+              "topic": "physics_output_e6act/brake_cylinder1_pressure",
+              "weight": 1
+            }
+          ],
+          "feedbackMax": 3.8,
+          "deadband": 0.2,
+          "unknownFeedbackMs": 2000
+        }
+      }
+    ],
+    "emergency": {
+      "$comment": "emergency position 4: wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured.",
+      "handle": "main_brake",
+      "value": 4
+    },
+    "emergencyRecovery": [
+      {
+        "kind": "set",
+        "$comment": "decrease (1) recharges the pipe. Not measured.",
+        "handle": "main_brake",
+        "value": 1
+      },
+      {
+        "kind": "waitUntil",
+        "$comment": "wait for the recharged brake pipe; 60 s timeout. Not measured.",
+        "until": {
+          "$comment": "pipe pressure, bar; 4.7 as measured on the 36WEd.",
+          "topic": "physics_output_e6act/pipe_pressure",
+          "op": "gte",
+          "value": 4.7
+        },
+        "timeoutMs": 60000
+      },
+      {
+        "kind": "set",
+        "$comment": "back to the hold position once recharged.",
+        "handle": "main_brake",
+        "value": 2
+      }
+    ]
+  }
+}
