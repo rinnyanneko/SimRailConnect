@@ -444,7 +444,8 @@ internal sealed class ControlArbiter
     /// Advances the traction interlock sequence (Impuls departure): Releasing (write ReleaseValue) while the feedback is
     /// above the threshold, then Unlocking (write UnlockValue for UnlockMs, skipped when that is 0), then Done (write the demand). Only runs
     /// while engaged, EB Off, traction demand &gt; 0 and no brake demand; otherwise Idle. Unknown (or NaN) feedback never
-    /// blocks: Done. Feedback rising above the threshold again restarts at Releasing.
+    /// blocks: Done, after the unlock when the handle is known to be at ReleaseValue. Feedback rising above the threshold
+    /// again restarts at Releasing.
     /// </summary>
     private void UpdateInterlockLocked(DateTimeOffset now)
     {
@@ -456,9 +457,11 @@ internal sealed class ControlArbiter
         }
         var fb = read(ti.Feedback);
         var known = fb is { } f && !float.IsNaN(f);
-        // Unknown feedback before the sequence started never blocks. Mid-sequence it counts as released: the handle
-        // is at the release value, so it still goes through the unlock before the demand.
-        if (!known && interlockPhase is InterlockPhase.Idle or InterlockPhase.Done)
+        var handle = read(profile.Handles[profile.Commands.Traction[0].Handle].Topic);
+        // Unknown feedback never blocks. It counts as released: a handle known to be at the release value (always so
+        // mid-sequence) still goes through the unlock before the demand, any other one takes the demand at once.
+        var atRelease = handle is { } at && Math.Abs(at - ti.ReleaseValue) <= FloatSlack;
+        if (!known && (interlockPhase == InterlockPhase.Done || (interlockPhase == InterlockPhase.Idle && !atRelease)))
         {
             interlockPhase = InterlockPhase.Done;
             return;
@@ -485,8 +488,7 @@ internal sealed class ControlArbiter
                 // Released when traction is requested. Only a handle known to be elsewhere than the release value cannot
                 // hold a latched lock (store values include our own writes); an unknown handle, or one left at the
                 // release value (Engage mid-sequence, profile swap, link loss), goes through the unlock first.
-                var handle = read(profile.Handles[profile.Commands.Traction[0].Handle].Topic);
-                if (handle is { } h && !float.IsNaN(h) && Math.Abs(h - ti.ReleaseValue) > FloatSlack)
+                if (handle is { } h && !float.IsNaN(h) && !atRelease)
                 {
                     interlockPhase = InterlockPhase.Done;
                 }

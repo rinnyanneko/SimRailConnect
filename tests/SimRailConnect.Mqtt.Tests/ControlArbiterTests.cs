@@ -1771,6 +1771,49 @@ public class ControlArbiterTests
         Assert.Equal(6f, ValueOf(a.Compute(), TraxxHandle));
     }
 
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(null)]
+    public void BundledEu07_PassesTheFirstNotchBeforeTheDemand(float? cylinder)
+    {
+        const string handle = "physics_input_general/drive_handle";
+        values[handle] = 0f; // from the catalog
+        if (cylinder is { } c) values["physics_output_eu07/brake_cylinder1_pressure"] = c;
+        var a = CreateBundled("EU07-096");
+        a.Engage();
+        a.SetTraction(0.3);
+        // A jump from 0 past notch 1 leaves the line contactors open: no power until the handle has been at 0 again.
+        Assert.Equal(1f, ValueOf(a.Compute(), handle));
+        values[handle] = 1f;
+        Ms(900);
+        Assert.Equal(1f, ValueOf(a.Compute(), handle));
+        Ms(200);
+        Assert.Equal(13f, ValueOf(a.Compute(), handle));
+        values[handle] = 13f;
+        a.SetTraction(0.6); // already under power: straight to the new notch
+        Assert.Equal(26f, ValueOf(a.Compute(), handle));
+    }
+
+    [Fact]
+    public void BundledEu07_AfterBraking_WaitsForTheBrakesAndPassesTheFirstNotch()
+    {
+        const string handle = "physics_input_general/drive_handle";
+        const string cylinder = "physics_output_eu07/brake_cylinder1_pressure";
+        values[handle] = 0f;
+        values[cylinder] = 2f;
+        var a = CreateBundled("EU07-096");
+        a.Engage();
+        a.SetTraction(0.3);
+        a.SetBrake(0);
+        Assert.Equal(0f, ValueOf(a.Compute(), handle));
+        Ms(5000);
+        Assert.Equal(0f, ValueOf(a.Compute(), handle));
+        values[cylinder] = 0.1f;
+        Assert.Equal(1f, ValueOf(a.Compute(), handle));
+        Ms(1100);
+        Assert.Equal(13f, ValueOf(a.Compute(), handle));
+    }
+
     private ControlArbiter CreateBundled(string designation)
     {
         var p = new ProfileResolver(ProfileLoader.LoadGeneral(), ProfileLoader.LoadVehicles(null)).ResolveByDesignation(designation).Effective;
