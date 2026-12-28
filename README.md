@@ -30,7 +30,7 @@ SimRail 的 MQTT broker 預設是關的：
 2. 改了設定之後要**重開 session**。
 3. broker（`127.0.0.1:1883`，MQTT 3.1.1，沒有驗證）只在 session 中存在，主選單和車庫裡連不上。這是正常的，庫會每秒重試，不算錯誤。
 
-建議使用端比遊戲先啟動並持續重連，這樣 session 開場時就已經連上，會收到完整的初始狀態。如果在 session 進行中才連上，而且車是停著的，像 CD163 的速度這類「只在變化時推送」的欄位，會一直是 `null`，直到車開始動。
+建議使用端比遊戲先啟動並持續重連，這樣 session 開場時就已經連上，會收到完整的初始狀態。如果在 session 進行中才連上，速度、號誌和手柄位置馬上就有值，但車上的 output（制動缸、制動管、停車制動、方向燈、里程）只在變化時推送，第一次變化前是 `null`。
 
 ## 安裝
 
@@ -113,18 +113,25 @@ float? raw = client.Raw.Get("physics_output_163/ed_pressure");  // 逃生門：�
 - **未知就是 `null`**：`TrainState` 的欄位未知時一律是 `null`，不會用 0 之類的值代替。速度還不知道時，使用端應該進入故障狀態。已知的值在斷線或換車之前都視為有效，欄位的時間戳只是「最後一次收到的時間」，不代表過期。斷線時所有欄位標為未知。
 - **`TrainState.Connection`**：`Disconnected`、`Connecting`、`Connected`、`Ready`。`Ready` 表示已連線、已選定車型表（或確定是未知車型），而且拿到一份有 input 的 catalog。它不保證每個欄位都有值。
 - **特殊值已轉換**：號誌沒有目標是 `null`、不限速是 `SignalInfo.IsUnlimited`、速限 0 是 `IsStop`。
-- **控制權**：`SetTractionAsync` / `SetBrakeAsync` 要先 `Engage()`，否則回傳 `ControlResult.NotEngaged`，不會寫入。`ReleaseAsync()` 把牽引寫成 0、制動維持目前力道（不會突然鬆開），然後停止閉迴路。共用手柄（牽引和制動同一支）只有在目前是牽引時才寫回 0，制動中或從沒驅動過就不動它。斷線、換車、`DisposeAsync` 都等同釋放。呼叫 `Engage()` 會清掉之前的需求，不要拿它當 keepalive。
+- **控制權**：`SetTractionAsync` / `SetBrakeAsync` 要先 `Engage()`，否則回傳 `ControlResult.NotEngaged`，不會寫入。`ReleaseAsync()` 把牽引寫成 0、制動維持目前力道（不會突然鬆開），然後停止閉迴路。共用手柄（牽引和制動同一支）只有在目前是牽引時才寫回 0，制動中或從沒驅動過就不動它。斷線、換車、重新開始任務、`DisposeAsync` 都等同釋放。重新開始任務時連線不會中斷，遊戲也不會重新推送車型，所以庫在 `Ready` 時每 `SimRailMqttOptions.CatalogPollInterval`（預設 5 秒）查一次 catalog（唯讀），發現車不見了就清掉狀態。呼叫 `Engage()` 會清掉之前的需求，不要拿它當 keepalive。
+- **牽引和制動互相獨立**：制動需求優先，牽引需求會被記住。`SetBrakeAsync(0)` 之後，之前的牽引需求會繼續，要保持停車請先 `SetTractionAsync(0)`。反過來，`SetTractionAsync` 不會替你緩解制動閥，起步前要呼叫 `SetBrakeAsync(0)`（剛載入的列車通常是制動狀態）。
+- **最後一個動作算數**：遊戲不會推送玩家手動操作的手柄位置，庫也不會重送沒有改變的需求，所以手動移動手柄後會停在那裡，直到需求改變。
 - **`ControlResult.NotConnected` 也表示「還沒辨識出車輛，稍後重試」**：除了沒有連線之外，連上 broker 之後（或換車之後）在選定車型表之前，所有控制指令都回傳 `NotConnected`，包括緊急制動。使用端要準備重試。
 - **其他結果**：`Unsupported`（目前車型的對照表沒有這個指令，沒有寫入）、`EmergencyActive`（EB 鎖定或解除中，牽引和常用制動不寫入，需求也不會被記下）、`ParkingBrakeApplied`（車型表讀得到停車制動而且它是開著的：`SetTractionAsync` 大於 0 的牽引、`SetSpeedTargetAsync` 取整後不是停車的目標都不寫入、需求不記下；讀不到或還沒收到時不擋）。降低動力的指令**一律不擋**：`SetTractionAsync(0)`、取整成停車的目標、`CoastAsync` 都照常接受。
-- **停車制動與牽引連鎖**（目前是 Impuls 36WEd）：Impuls 在停車制動開著時給牽引會鎖住牽引。另外，Impuls 的制動只有主控制器在「牽引 0%」（0.001）時才會緩解，空檔 0 會保持制動；而制動缸還有壓力時放到 0.001 會鎖住牽引，回空檔 0 才解開（使用者 2026-12-12 確認的操作：放 0.001 等制動缸歸零 → 回 0 → 推到要的牽引）。所以：
-  - `TrainState.ParkingBrakeActive` 是停車制動狀態（車型表沒有這個讀值或還沒收到是 `null`）。開著時 `SetTractionAsync`（大於 0）回傳 `ParkingBrakeApplied`，`SetTractionAsync(0)` 照常接受並取代之前的需求。牽引中才拉上停車制動，庫**不會自己寫入**（控制只在明確呼叫時寫），由使用端處理。
-  - 車型表的 `tractionInterlock` 是一段起步程序：牽引需求 > 0 時，制動缸壓力已知而且高於門檻（Impuls 0.1 bar）就寫 `releaseValue`（Impuls 0.001，緩解制動）；降到門檻以下後寫 `unlockValue`（Impuls 0，解鎖）並保持 `unlockMs`（500 ms），然後才寫入需求。起步時制動缸已經是 0、而且知道主控制器不在 0.001，就直接寫需求；主控制器位置未知或還在 0.001 時先回 0 解鎖。制動缸又升到門檻以上（例如有人加了制動）會從頭再跑一次。牽引需求 0 時照舊寫空檔 0（停著時保持制動）。制動需求永遠優先，EB 期間程序不寫任何東西。程序進行中的牽引**仍回傳 `Ok`**（需求有記下），要知道原因請看 `TrainState.BrakeCylinderBar`。**制動缸壓力還沒推送過時不擋**，直接寫需求，這時仍可能被鎖住。
+- **停車制動**：`TrainState.ParkingBrakeActive` 是停車制動狀態（車型表沒有這個讀值或還沒收到是 `null`）。開著時 `SetTractionAsync`（大於 0）回傳 `ParkingBrakeApplied`，因為在 Impuls 和 ED250 上這樣給牽引會鎖住牽引；`SetTractionAsync(0)` 照常接受並取代之前的需求。牽引中才拉上停車制動，庫**不會自己寫入**（控制只在明確呼叫時寫），由使用端處理。
+- **起步程序**：有些車型制動還沒緩解就給牽引會鎖住，有些的線路接觸器只在第 1 檔閉合。車型表的 `tractionInterlock` 描述這段程序，`SetTractionAsync` 會自動執行：先等制動缸降到門檻以下，再解鎖，最後才寫入需求。各車型的數值見 [`docs/profiles.md`](docs/profiles.md#tractioninterlock牽引連鎖選填)。
+  - 程序進行中的牽引**仍回傳 `Ok`**（需求有記下），可能要等十幾秒車才會動，原因請看 `TrainState.BrakeCylinderBar`。
+  - 制動缸又升到門檻以上會從頭再跑一次。制動需求永遠優先，EB 期間程序不寫任何東西。
+  - **制動缸壓力還沒推送過時不擋**，這時仍可能被鎖住。
+  - 牽引被鎖住時，庫不會偵測，也不會自動處理；使用端可以用「有牽引需求、制動缸是 0、速度不變」判斷，再用 `SetTractionAsync(0)` 重來一次。
 - **按鈕在連線中斷時不會放開**：方向、門、EB 解除程序的按鈕和調速器的設定鍵都是「按下 → 按住 → 放開」三步。如果按住的期間連線中斷、換車或換車型表，放開值不會被寫入，按鈕可能留在按下的狀態。
 - **緊急制動（EB）**：
   - `EmergencyBrakeAsync(true)` 不需要 `Engage()`，直接把 EB 手柄放到 EB 位置，**鎖定**：之後牽引和常用制動一律不寫入，避免蓋掉 EB。同時**切斷牽引**：每支有牽引功能的手柄都寫回運轉位置。
   - 只有 `EmergencyBrakeAsync(false)` 會解除，行進中也可以。大多數車型 EB 後要重新充風，所以解除會在背景執行車型表定義的**解除程序**（`TrainState.Emergency` = `Recovering`），完成後回到 `Off`，**牽引和制動需求都歸零**（`Engage` 狀態不變；EB 前的需求不會再寫入）。EB 期間呼叫 `SetTractionAsync` / `SetBrakeAsync` 回傳 `EmergencyActive`，需求不會被記下：**請在 `Emergency` 回到 `Off` 之後再設定需求**。`stepped` 制動閥（例如 CD163）解除後會自動緩解；這個緩解跨過 `Engage()` 繼續，直到完成（壓力接近 0 或緩解停滯）或呼叫 `SetBrakeAsync` 接手為止。程序逾時或失敗停在 `RecoveryFailed`，手柄寫回 EB（就算某個步驟已經動過它），可以再呼叫一次重試。
   - EB 的套用和解除都是明確的指令，**一律會寫入**：狀態是 `Off` 時呼叫 `EmergencyBrakeAsync(false)` 也會執行解除（重新連線或重啟後，遊戲裡的手柄可能還在 EB）。解除程序正在執行時再呼叫一次會回傳 `Ok`，不會重新開始。沒有 EB 對照的車型回傳 `Unsupported`。
   - 庫不判斷什麼時候可以解除，由使用端（保安裝置）決定。重新充風需要時間，解除後制動力不會馬上消失。
+  - **解除需要的時間差很多**：多數車型幾秒到二十秒，**EU07、EP08、ET22 大約 45 秒**（充風後還要按住緩解按鈕，機車的控制風缸才會充滿，不然之後的常用制動沒有力）。這段時間 `SetBrakeAsync` 回傳 `EmergencyActive`。
+  - EU07、EP08 的 SHP 或警醒裝置觸發時，制動管不會充風，司機要先確認，解除程序才能完成（否則逾時，停在 `RecoveryFailed`）。
   - 狀態值：`Off`、`Active`、`Recovering`、`RecoveryFailed`。
 - **車上調速器**（目前是 CD163）：車型表有調速器時 `HasSpeedRegulator` 是 `true`，改用目標速度駕駛，`SetTractionAsync` 回傳 `Unsupported`（`SetBrakeAsync` 和 EB 照舊）。這是能力判斷，不是車型判斷；沒連線或還沒選定車型表時是 `false`。
 
@@ -167,21 +174,34 @@ public override void _Process(double delta)
 
 車型對照表是 JSON，格式、四種驅動方式和 EB 解除程序見 [`docs/profiles.md`](docs/profiles.md)。
 
-| 車型 | `vehicle_designation` | 車型表 | 內容 |
-| --- | --- | --- | --- |
-| Impuls 36WEd | `36wed` | `impuls` | 速度（km/h）、里程（公尺）、制動缸、制動管、停車制動（開著時拒絕牽引；只在變化時推送、catalog 沒有目前值，所以第一次變化前是未知，未知不擋）；起步程序：制動缸 > 0.1 bar 時先寫 0.001 緩解，歸零後寫 0 保持 500 ms 解鎖，再推牽引；牽引和制動都用主控制器 `drive_handle`（制動是電制 0 到 -1）；EB = `drive_handle` -1.001，解除程序：主控制器回 0 → 按住 `unlock_brake_pipe` 直到 `brakepipelocked` 熄滅 → 等管壓 ≥ 4.7 bar |
-| CD163 | `163` | `163` | 速度（車上速度表，整數 km/h、無條件捨去、只在變化時推送）、制動缸、制動管、調速器狀態；常用制動用制動閥 `main_brake`（閉迴路，滿制動約 6.75 bar，`SetBrake(1)` 直接全制動）；**牽引用車上調速器**（`SetSpeedTargetAsync` / `CoastAsync`，`SetTractionAsync` 回傳 `Unsupported`）；EB = `main_brake` 6，解除程序：推到鬆軔 3 → 等管壓 ≥ 4.8 bar → 回運轉 4 |
-| 其他 | | `general` | 未知車型：只套用 `general.json`（號誌、時間、列車參數等），其餘欄位回報 `null`，控制指令回傳 `Unsupported`，`IsProfileKnown = false` |
+| 車型 | 車型表 | 牽引 | 常用制動 | 方向 | EB 解除 | 實測的車 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Impuls 36WEd、EN98A（37WEa） | `impuls` | 主控制器，連續 | 主控制器的電制 | 有 | 按住解鎖按鈕，約 3–6 秒 | 36wed-001、EN98A-006 |
+| CD163 | `163` | 車上調速器（`SetSpeedTargetAsync`） | 制動閥，看制動缸調節 | 有 | 約 4 秒 | 163_021-9 |
+| ED250 Pendolino | `ed250` | 連續 | 制動手柄，連續 | | 約 18 秒 | ED250-001、ED250-018 |
+| Dragon 2：E6ACTa（E6ACTadb、ET25） | `e6act` | 連續 | 制動閥，看制動管調節 | | 約 5 秒 | E6ACTa-014 |
+| Traxx：E186、EU43（BR285） | `traxx` | 看馬達功率調節 | 制動閥，看制動管調節 | | 約 15 秒 | E186-133、E186-134、EU43-002 |
+| Elf：EN76、EN96 | `elf` | 看馬達功率調節 | 主控制器，看電制和制動缸調節 | | 約 7 秒 | EN76-006、EN96-001 |
+| EN57、EN71 | `en57` | 6 檔 | 電空制動，看制動缸調節 | | 約 4 秒 | EN57-009、EN71-004 |
+| EU07、EP08（EP07） | `eu07` | 43 檔 | 制動閥，17 個位置 | | 約 45 秒 | EU07-001、EU07-096、EP08-001 |
+| ET22 | `et22` | 48 檔 | 制動閥，連續 | | 約 45 秒 | ET22-1163 |
+| Ty2 | `ty2` | 汽門，連續 | **不支援** | | 固定等 10 秒 | Ty2-70 |
+| 其他 | `general` | | | | | |
 
-Impuls 和 CD163 的車型表是 2026-12-12 在遊戲裡實測寫成的（結果見 [`docs/manual-test-checklist.md`](docs/manual-test-checklist.md)），每個值的來源寫在 JSON 的 `"$comment"` 裡。兩種車型的門和方向還沒實測，v1 回傳 `Unsupported`。
+- 括號裡的車型共用同一份車型表，名稱來自遊戲的列車清單，**沒有實測**。
+- 每份車型表都至少用一台車，在單機的 Żmigród 測試環線上經由這個庫測過起步、制動、EB、解除和 EB 後再起步（2026-12-28）。EU43 只短距離試車。細節見 [`docs/manual-test-checklist.md`](docs/manual-test-checklist.md)，每個值的來源寫在 JSON 的 `"$comment"` 裡。
+- 「其他」是未知車型：只套用 `general.json`（速度、號誌、時間、列車參數等），其餘欄位回報 `null`，控制指令回傳 `Unsupported`，`IsProfileKnown = false`。Vectron 目前屬於這一類：遊戲有宣告它的 topic，但沒有列車可以測。
+- `SetDoorsAsync` 目前所有車型都回傳 `Unsupported`。
 
 ### 已知限制
 
-- **CD163 讀不到停車制動**：停車制動按一下切換，沒有狀態 output；開著拉牽引只會拖著走、不會鎖。所以 CD163 沒有 `parkingBrakeActive`，`ParkingBrakeActive` 一律是 `null`，不會回傳 `ParkingBrakeApplied`。
+- **Ty2 不支援常用制動**：遊戲沒有推送它的任何壓力，制動閥又只有「一直排風」和「保持」，無法調節，所以 `SetBrakeAsync` 回傳 `Unsupported`。牽引和 EB 可用；EB 解除用固定時間（10 秒，單機車頭實測），長編組要更久。
+- **ED250、Impuls、Dragon 2 要由司機先啟動 ETCS**：在車上的 ETCS 螢幕完成司機代號、級別、列車資料、車次和啟動。沒有啟動的話，車動幾公尺就會觸發防溜制動，庫無法解除。
+- **EU07、EP08、ET22 的牽引是檔位比例**：庫不會慢慢進檔，也不會避開電阻檔，由使用端控制。
+- **讀不到停車制動的車型**：CD163、EN57、EN71、EU07、EP08、ET22、Ty2 的 `ParkingBrakeActive` 一律是 `null`，不會回傳 `ParkingBrakeApplied`。CD163 的停車制動按一下切換、沒有狀態 output，開著拉牽引只會拖著走、不會鎖。
 - **庫不操作停車制動**：所有車型都不會替使用端放開或拉上停車制動。
-- **Impuls 起步程序的門檻 0.1 bar 和 500 ms 沒有實測**：保守值。操作順序是使用者確認的，確切門檻和解鎖需要的時間未知。
-
-- **CD163 停車或定速時速度未知**：`physics_output_163/speedometer` 只在數值變化時推送，catalog 裡也沒有它的目前值，而且沒有其他速度的 output。所以車停著或以固定速度行駛時，`SpeedKmh` 是 `null`（session 中途才連上時更明顯），直到速度改變為止。ATO 和 TASC **不能把 `null` 當成 0**（停著和定速都可能是 `null`），要當成「速度未知」處理。v1 不做推估；這是未解決的問題。
+- **CD163 讀不到方向**：方向桿可以控制，但沒有 output，`TrainState.Direction` 一律未知。
+- **Impuls 沒有電時只接受空檔**：主斷路器跳開後（例如按了車上的紅色按鈕），`SetDirectionAsync` 仍回傳 `Ok`，但前進和後退不會生效。請看 `TrainState.Direction` 確認。
 
 ### 新增車型
 

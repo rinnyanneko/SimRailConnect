@@ -2,7 +2,21 @@
 
 SimRail 各車型的 MQTT topic 和數值意義都不同。SimRailConnect.Mqtt 把這些差異全部放在 JSON 車型表裡：使用端只呼叫統一的 `SetTractionAsync` / `SetBrakeAsync` / `EmergencyBrakeAsync`，不需要寫任何車型判斷的程式碼。新增車型只要加一個 JSON 檔，不用改 C#。
 
-JSON 格式的正式定義在 [`src/SimRailConnect.Mqtt/Profiles/profile.schema.json`](../src/SimRailConnect.Mqtt/Profiles/profile.schema.json)。內建的車型表以內嵌資源的方式放在 `src/SimRailConnect.Mqtt/Profiles/Data/`：`general.json`、`impuls.json`（Impuls 36WEd，`36wed`）和 `163.json`（CD163，`163`）。後兩個是實測寫成的，可以當成新增車型的範本。
+JSON 格式的正式定義在 [`src/SimRailConnect.Mqtt/Profiles/profile.schema.json`](../src/SimRailConnect.Mqtt/Profiles/profile.schema.json)。內建的車型表以內嵌資源的方式放在 `src/SimRailConnect.Mqtt/Profiles/Data/`，都是在遊戲裡實測寫成的，可以當成新增車型的範本：
+
+| 檔案 | 車型 | 適合當什麼的範本 |
+| --- | --- | --- |
+| `general.json` | 所有車型共用的 topic | |
+| `impuls.json` | Impuls 36WEd、EN98A（37WEa 未測） | 牽引和制動共用一支連續手柄、起步程序、方向按鈕 |
+| `163.json` | CD163 | 車上調速器、`stepped` 制動閥、方向桿 |
+| `ed250.json` | ED250 Pendolino | 有禁用區間的 `range` 制動 |
+| `e6act.json` | Dragon 2（E6ACTa；E6ACTadb、ET25 未測） | 用制動管壓力調節的 `stepped` 制動 |
+| `traxx.json` | Traxx（E186、EU43；BR285 未測） | 牽引和制動都是 `stepped`，有獨立的空檔位置 |
+| `elf.json` | Elf（EN76、EN96） | 牽引和制動共用一支 `stepped` 手柄 |
+| `en57.json` | EN57、EN71 | 分檔牽引、電空制動 |
+| `eu07.json` | EU07、EP08（EP07 未測） | 分檔牽引、`positions` 制動、需要按鈕的 EB 解除 |
+| `et22.json` | ET22 | 分檔牽引、`range` 制動 |
+| `ty2.json` | Ty2 蒸汽機車 | 沒有壓力 output、不支援常用制動的車 |
 
 ## 載入與合併
 
@@ -11,7 +25,7 @@ JSON 格式的正式定義在 [`src/SimRailConnect.Mqtt/Profiles/profile.schema.
 - 外部車型表：把 `*.json` 放進一個資料夾，用 `SimRailMqttOptions.ProfileDirectory`（CLI 是 `--profiles <dir>`）指定。同一個 `id` 的外部檔會取代內建的。
 - 格式錯誤時載入會拋出 `ProfileValidationException`，訊息包含檔名和 JSON 路徑（例如 `commands.brake[1].mapping.segments`）。不認得的 `readings` 鍵、重複的 JSON 屬性、同一個指令裡重複出現的手柄也算格式錯誤。
 - 多型物件（`mapping`、`emergencyRecovery` 的步驟）的 `"kind"` 必須是物件的**第一個屬性**（前面只能有 `"$comment"`）。
-- **`"$comment"`**：任何物件都可以加一個字串 `"$comment"`，載入時會忽略。用來註明數值的來源，例如 `"measured 2026-12-12, simrail-mqtt-20261212-190202"`。內建車型表的每個值都有。`"$comment"` 不是字串的話算格式錯誤。
+- **`"$comment"`**：任何物件都可以加一個字串 `"$comment"`，載入時會忽略。用來註明數值的來源，例如 `"measured 2026-12-12, simrail-mqtt-20261212-190202"`。內建車型表的每個值都有；沒有實測、取自 wiki 或遊戲宣告的值會寫明「not measured」。`"$comment"` 不是字串的話算格式錯誤。
 
 ## 頂層欄位
 
@@ -29,7 +43,7 @@ JSON 格式的正式定義在 [`src/SimRailConnect.Mqtt/Profiles/profile.schema.
 
 選擇車型表的順序（設計 5.4）：
 
-1. 收到 `trainset/vehicle_designation` 就用 `designations` 比對（不分大小寫）。
+1. 收到 `trainset/vehicle_designation` 就用 `designations` 比對（不分大小寫）。遊戲推送的有些是車型（`163`、`36wed`），有些帶車號（`EN76-022`），所以先比對完整的值，再比對「車型＋分隔符號」：`EN76` 對得上 `EN76-022`，對不上 `EN760`。
 2. 還沒收到時，用 catalog 裡出現的 topic（Inputs 和 Outputs）去比對 `topicPrefixes`。`vehicle_designation` 只在 session 開場時推送，catalog 裡沒有它，所以中途才連上的話只能靠前綴。
 3. 都對不上：只套用 general，`IsProfileKnown = false`，取不到的欄位回報 null，控制指令回傳 `Unsupported`。
 
@@ -52,6 +66,8 @@ JSON 格式的正式定義在 [`src/SimRailConnect.Mqtt/Profiles/profile.schema.
 | 保安裝置 | `shpDisabled`、`caDisabled`、`sifaDisabled`、`etcsDisabled`、`shpLamp`、`caLamp` |
 | 調速器 | `speedRegulatorActive`（調速器是否開啟） |
 | 停車制動 | `parkingBrakeActive`（停車制動是否開著；讀值 ≥ 0.5 = 開。有對照而且是開著時，大於 0 的 `SetTractionAsync` 和取整後不是停車的 `SetSpeedTargetAsync` 回傳 `ParkingBrakeApplied`；降低動力的指令（牽引 0、停車目標、`CoastAsync`）一律接受；未知不擋） |
+
+`speed` 已經由 `general.json` 對照到 `trainset/speed`，車型表不用再寫：它每台車都有、一律是正值，而且 catalog 裡有目前值，中途連線時馬上就知道速度。車型專屬的 `physics_output_*/velocity` 數值相同，但中途連線時停著的車會是未知，後溜時是負值。
 
 單位換算要寫在 `scale` / `offset` 裡，讓 `SpeedKmh` 一律是 km/h。沒有對照到的欄位回報 null（不是 0）。沒有 `odometer` 的車型，走行距離由速度積分得出，`DistanceSource = IntegratedSpeed`。
 
@@ -81,12 +97,12 @@ JSON 格式的正式定義在 [`src/SimRailConnect.Mqtt/Profiles/profile.schema.
 
 #### 1. `range`：位置式，連續
 
-一段或多段 `[inFrom, inTo] → [outFrom, outTo]` 的線性對應，輸入是該手柄段內的 0–1。段要依序、不重疊，第一段 `inFrom = 0`，最後一段 `inTo = 1`，中間可以有空隙（落在空隙裡的需求取下一段的起點，也就是偏向多制動）。多段的寫法處理中間不連續的情況，例如 ET22 制動：0 → 運轉（2），0.01–1 → 3.5–5.5：
+一段或多段 `[inFrom, inTo] → [outFrom, outTo]` 的線性對應，輸入是該手柄段內的 0–1。段要依序、不重疊，第一段 `inFrom = 0`，最後一段 `inTo = 1`，中間可以有空隙（落在空隙裡的需求取下一段的起點，也就是偏向多制動）。多段的寫法處理中間不連續的情況，例如 ET22 制動：0 → 運轉（2），0.23–1 → 3–6（第 3 位已經是全制動的 23%，所以更小的需求也落在 3）：
 
 ```json
 { "kind": "range", "segments": [
   { "inFrom": 0,    "inTo": 0,   "outFrom": 2,   "outTo": 2 },
-  { "inFrom": 0.01, "inTo": 1,   "outFrom": 3.5, "outTo": 5.5 }
+  { "inFrom": 0.23, "inTo": 1,   "outFrom": 3,   "outTo": 6 }
 ] }
 ```
 
@@ -97,6 +113,8 @@ JSON 格式的正式定義在 [`src/SimRailConnect.Mqtt/Profiles/profile.schema.
 - `atLeast`（預設）：選強度不低於需求的最小位置。制動用這個：寧可多一點也不要不足。
 - `nearest`：選最接近的位置。牽引的檔位通常用這個。
 
+手柄有「停在某些值會出事」的位置時也用這個。EU07 的 `main_brake` 停在剛好 2.5 或 4.5 會排空並鎖住制動管，所以 `eu07.json` 列出每 0.2 一格的安全位置，不用 `range`。
+
 ```json
 { "kind": "positions", "rounding": "nearest", "positions": [
   { "value": 0, "level": 0 }, { "value": 1, "level": 0.5 }, { "value": 2, "level": 1 }
@@ -105,7 +123,7 @@ JSON 格式的正式定義在 [`src/SimRailConnect.Mqtt/Profiles/profile.schema.
 
 #### 3. `stepped`：自動復位式（閉迴路）
 
-手柄只有「遞減、保持、遞增」三個位置，放開會自己回到某處。庫內建閉迴路（預設約 10 Hz，`SimRailMqttOptions.ControlInterval`）：把 0–1 換算成目標回饋值 `level * feedbackMax`，依實際回饋寫入 `increase`、`hold` 或 `decrease`，在 `deadband` 內寫 `hold`。回饋值還不知道時寫 `hold`（強度 ≥ 1 除外，見下面的「全制動不調節」）。
+手柄只有「遞減、保持、遞增」三個位置，放開會自己回到某處。庫內建閉迴路（預設約 10 Hz，`SimRailMqttOptions.ControlInterval`）：把 0–1 換算成目標回饋值 `level * feedbackMax`，依實際回饋寫入 `increase`、`hold` 或 `decrease`，在 `deadband` 內寫 `hold`。回饋值還不知道時寫 `hold`（強度 ≥ 1 除外，見下面的「全制動不調節」；另見 `unknownFeedbackMs`）。需求 0 時一律不寫 `increase`。
 
 ```json
 { "kind": "stepped", "decrease": 0, "hold": 1, "increase": 2,
@@ -113,11 +131,20 @@ JSON 格式的正式定義在 [`src/SimRailConnect.Mqtt/Profiles/profile.schema.
   "feedbackMax": 3.8, "deadband": 0.05 }
 ```
 
-`feedback` 是加權和：`Σ weight × topic 值`。例如電制和空氣制動一起作用的車型，可以把電制的回饋（例如 CD163 的 `ed_pressure`）算進去（`weight` 為正），不然電制生效時制動缸壓力低，迴路會一直加壓造成過度制動。內建的 `163.json` 只用 `brakecyl_pressure`（`feedbackMax` 6.75、`deadband` 0.3：實測滿常用制動 6.75–6.79 bar；`deadband` 0.05 時在驗收中來回 ±0.3 bar）。
+`feedback` 是加權和：`Σ weight × topic 值`。加上選填的 `feedbackOffset`（預設 0）就是 `feedbackOffset + Σ weight × topic 值`。電制和空氣制動一起作用的車型，行駛中制動缸常常是空的，只看制動缸的話，迴路會一直加壓造成過度制動。有兩種解法：
+
+- 看制動管：`"feedbackOffset": 5`，制動管壓力 `weight` -1，回饋就是「比 5 bar 低多少」（`e6act.json`、`traxx.json`）。
+- 把電制算進去：馬達功率加上換算過的制動缸壓力（`elf.json`）。
+
+內建的 `163.json` 只用 `brakecyl_pressure`（`feedbackMax` 6.75、`deadband` 0.3：實測滿常用制動 6.75–6.79 bar；`deadband` 0.05 時在驗收中來回 ±0.3 bar）。
 
 這個迴路只在 `Engage()` 之後執行。
 
 **全制動不調節**：要求的強度 ≥ 1（例如 `SetBrake(1)`；自動復位式的牽引手柄也一樣）時，一律寫 `increase` 並維持，不看回饋、也沒有緩解停滯的判斷。實際的最大值可能比 `feedbackMax` 高（CD163 實測 6.75–6.79 bar），在最大值附近調節會來回跳動。強度 < 1 時照常閉迴路。
+
+**運轉位置（`released`，選填）**：需求 0 時直接寫這個值，不看回饋。`hold` 不是運轉位置的手柄才需要，例如 Traxx 制動閥的 3 會把制動管保持在低壓，要回到 1 才會充風；Traxx 牽引的空檔是 3。沒寫 `released` 時，需求 0 會寫 `decrease` 直到回饋接近 0，再寫 `hold`。牽引和制動共用一支 `stepped` 手柄（Elf）而且兩邊需求都是 0 時，先把制動緩解完，才回到牽引的 `released`。
+
+**回饋未知（`unknownFeedbackMs`，選填，預設 0）**：遊戲不會重送沒變的值，所以中途連上一台停著的車時，壓力要等到手柄動過才知道。設了這個值，回饋未知時需求在 0 和 1 之間會先寫 `increase`（需求 0 寫 `decrease`），最多這麼久，之後寫 `hold`。0 表示直接寫 `hold`。
 
 **緩解停滯（`releaseStallMs`，選填，預設 3000，必須 > 0）**：有些車放到緩解也不會降到 0，例如 CD163 自動模式停車時會保持約 1.9 bar。迴路在寫 `decrease` 的期間，如果回饋在 `releaseStallMs` 毫秒內下降沒有超過 `deadband`，就寫一次 `hold`，然後停止寫入，直到需求的值改變（例如 `SetBrake` 換了一個值；重複送同一個值不算，避免每個畫面都送 `SetBrake(0)` 時永遠停不下來）、或呼叫 `Release` 或 EB 為止。EB 解除後沒有 `Engage` 時的自動緩解（見下節）也一樣：停滯時寫一次 `hold`，自動緩解就結束，不再寫入。`increase` 方向沒有這個限制。
 
@@ -129,7 +156,7 @@ JSON 格式的正式定義在 [`src/SimRailConnect.Mqtt/Profiles/profile.schema.
 
 #### 4. `momentary`：按鈕
 
-按鈕不是 `handles` 裡的手柄，而是 `{ "topic", "pressed", "released", "holdMs" }` 這個固定的格式，用在 `direction`、`doors` 和 EB 解除程序的 `press` / `holdUntil` 步驟。庫負責「寫 `pressed` → 等 `holdMs` → 寫 `released`」。透過 MQTT 寫入的值不會自己彈回，所以放開值一定要寫。
+按鈕不是 `handles` 裡的手柄，而是 `{ "topic", "pressed", "released", "holdMs" }` 這個固定的格式，用在 `direction`、`doors` 和 EB 解除程序的 `press` / `holdUntil` 步驟。庫負責「寫 `pressed` → 等 `holdMs` → 寫 `released`」。透過 MQTT 寫入的值不會自己彈回，所以放開值一定要寫。放開值不一定是 0：EU07 和 ET22 的按鈕要寫 -1 才會放開（寫 0 仍是按著），拉桿則是放開值等於按下值，寫完停在原位（CD163 的 `direction_controller`）。
 
 ```json
 "direction": {
@@ -152,7 +179,7 @@ JSON 格式的正式定義在 [`src/SimRailConnect.Mqtt/Profiles/profile.schema.
 "emergency": { "handle": "main_brake", "value": 6 }
 ```
 
-一律把指定手柄放到 EB 位置，不使用緊急制動按鈕。不同車型的 EB 手柄和值不一樣（實測：CD163 是 `main_brake` 6，Impuls 36WEd 是主控制器 `drive_handle` 拉到底的 -1.001。依 wiki：EU07/EP08/ET22 是 `main_brake` 8，Kibel 是 6，Pendolino 7，Traxx 是 5，Dragon 2 是 4；Elf 的 EB 在 `drive_handle` 的 0）。
+一律把指定手柄放到 EB 位置，不使用緊急制動按鈕。不同車型的 EB 手柄和值不一樣，內建車型都是實測的：`main_brake` 的 EU07/EP08/ET22 是 8、ED250 是 7、CD163 和 EN57/EN71 是 6、Traxx 和 Ty2 是 5、Dragon 2 是 4；`drive_handle` 的 Impuls 是 -1.001、Elf 是 0。Impuls 的紅色按鈕 `emergency_brake_bt` 也會制動，但同時會跳開主斷路器，所以不用。
 
 行為：
 
@@ -191,28 +218,39 @@ JSON 格式的正式定義在 [`src/SimRailConnect.Mqtt/Profiles/profile.schema.
 
 CD163（內建 `163.json`，實測 `simrail-mqtt-20261212-183901`）不需要充風按鈕：制動閥推到鬆軔（3）等管壓回到 4.8 bar，再回到運轉（4）。
 
+**解除之後要確認常用制動還有效。** 只看「管壓回來、制動缸歸零」不夠：EU07、EP08、ET22 的緩解按鈕同時會排空機車的控制風缸，太早放開的話，之後 `SetBrake` 幾乎沒有制動力。所以這兩份車型表在充風後還會繼續按住按鈕（EU07 家族是等制動缸歸零後再按 30 秒，ET22 是 40 秒），解除大約要 45 秒。新增車型時，EB 解除後要再測一次部分制動和全制動。
+
 ## tractionInterlock：牽引連鎖（選填）
 
-有些車型需要一段起步程序。Impuls 36WEd：制動只有主控制器在「牽引 0%」（0.001）時才緩解，空檔 0 會保持制動；制動缸還有壓力時放到 0.001 會鎖住牽引，回空檔 0 才解開。在 `commands` 裡加：
+有些車型制動還沒緩解就給牽引會鎖住，手柄要回空檔才解開；有些車型的線路接觸器只在第 1 檔閉合。這些都寫成一段起步程序：
 
 ```json
 "tractionInterlock": {
   "feedback": "physics_output_impuls/brakecyl_pressure", "releasedAtOrBelow": 0.1,
-  "releaseValue": 0.001, "unlockValue": 0, "unlockMs": 500
+  "releaseValue": 0.001, "unlockValue": 0, "unlockMs": 500, "reapplyGraceMs": 5000
 }
 ```
 
+| 車型表 | 等緩解時（`releaseValue`） | 門檻 | 解鎖（`unlockValue`、`unlockMs`） | 原因 |
+| --- | --- | --- | --- | --- |
+| `impuls` | 0.001 | 0.1 bar | 0，500 ms | 只有主控制器高於 0 才會緩解；空氣制動有殘壓時離開空檔會鎖住，回 0 才解開 |
+| `ed250` | 0 | 0.1 bar | 0，500 ms | 制動中給牽引會鎖住 |
+| `e6act`、`traxx` | 0、3（空檔） | 0.1 bar | 不需要（0 ms） | 制動中給牽引會沒有動力，直到手柄回空檔 |
+| `eu07`、`et22` | 0 | 0.5 bar | 1（第 1 檔），1000 ms | 接觸器只在第 1 檔閉合，直接推到高檔沒有動力 |
+
 - 已 `Engage`、牽引需求 > 0、沒有制動需求時：
+
   1. `feedback` 已知而且高於 `releasedAtOrBelow`：牽引手柄寫 `releaseValue`（緩解中）。
-  2. 降到門檻以下（等於門檻也算）：寫 `unlockValue`，保持 `unlockMs` 毫秒（解鎖）。
+  2. 降到門檻以下（等於門檻也算）：寫 `unlockValue`，保持 `unlockMs` 毫秒（解鎖）。`unlockMs` 是 0 時跳過這一步。
   3. 然後寫入需求，直到需求變 0、有制動需求、`ReleaseAsync`、`Engage`、EB（包括 EB 解除），或 `feedback` 又升到門檻以上（從第 1 步重來）。
+- **`reapplyGraceMs`（選填，預設 0）**：從解鎖開始算，這段時間內 `feedback` 高於門檻不會重來。Impuls 停車時主控制器回到 0，保持制動（2.3 bar）會在半秒內重新施加；它本身不會鎖牽引，給牽引後約 2 秒就緩解。沒有這段寬限的話，程序會一直在第 1、2 步之間循環，車永遠不動。
 - 要求牽引時 `feedback` 已經在門檻以下：只有在知道牽引手柄目前不在 `releaseValue` 時才直接寫需求（手柄位置來自最後一次推送或寫入的值）；手柄位置未知、或還停在 `releaseValue`（例如緩解中途重新 `Engage`、重新連線）時，先做第 2 步解鎖。
 - 程序進行中 `feedback` 變成未知（或 NaN）：當作已緩解，照樣先解鎖再寫需求。程序中改變需求不會重來，解鎖結束後寫最新的需求。
 - 牽引需求 0：照舊寫運轉位置。
-- 程序開始時 `feedback` 未知（還沒推送過，或 NaN）不擋，直接寫需求：這時仍可能被鎖住。
+- 程序開始時 `feedback` 未知（還沒推送過，或 NaN）不擋：已知手柄停在 `releaseValue` 就先做第 2 步，否則直接寫需求，這時仍可能被鎖住。
 - 制動需求永遠優先，EB 期間不寫任何東西。程序中的牽引仍回傳 `Ok`，原因看 `TrainState.BrakeCylinderBar`。
-- 只能用在牽引**只有一支手柄**、沒有 `speedRegulator`、牽引段不是 `stepped` 的車型表（錯誤路徑 `commands.tractionInterlock`）：程序直接寫 `releaseValue` / `unlockValue`，並讀這支手柄的位置。
-- 驗證：`feedback` 不能是空字串；`releasedAtOrBelow` 必須是有限值而且 ≥ 0；`releaseValue`、`unlockValue` 必填而且是有限值；`unlockMs` 選填（預設 500）、必須 > 0。錯誤路徑是 `commands.tractionInterlock.<欄位>`。
+- 只能用在牽引**只有一支手柄**、沒有 `speedRegulator` 的車型表；牽引段是 `stepped` 的話必須有 `released`（錯誤路徑 `commands.tractionInterlock`）：程序直接寫 `releaseValue` / `unlockValue`，並讀這支手柄的位置。
+- 驗證：`feedback` 不能是空字串；`releasedAtOrBelow` 必須是有限值而且 ≥ 0；`releaseValue`、`unlockValue` 必填而且是有限值；`unlockMs` 選填（預設 500）、必須 ≥ 0；`reapplyGraceMs` 選填（預設 0）、必須 ≥ 0。錯誤路徑是 `commands.tractionInterlock.<欄位>`。
 - 合併：車型表的 `tractionInterlock` 蓋過 `general.json` 的。
 
 ## speedRegulator：車上調速器（選填）
@@ -244,7 +282,11 @@ CD163（內建 `163.json`，實測 `simrail-mqtt-20261212-183901`）不需要充
    - `simrail_mqtt_probe.py`（唯讀）列出 catalog 和推送的 topic。開車時加 `--duration 120 --repeat 1 --raw-log`，並操作手柄、煞車，看哪些值會變。
    - `simrail_mqtt_write_test.py` 確認遊戲接受哪些 input topic、寫入每個值的效果。只在單機或私人 session、列車靜止時使用。
    - 要確認的事：速度和距離的單位、每支手柄各個數值的意義、哪個 topic 才真的有效、EB 後要按哪個按鈕。
-4. **寫 JSON**：在一個資料夾裡建立 `<車型>.json`，開頭加 `"$schema"` 指向 `profile.schema.json` 讓編輯器驗證。至少要有速度、牽引、常用制動、緊急制動（設計 5.3 的最低要求）。
+4. **寫 JSON**：在一個資料夾裡建立 `<車型>.json`，開頭加 `"$schema"` 指向 `profile.schema.json` 讓編輯器驗證。至少要有牽引、常用制動、緊急制動（設計 5.3 的最低要求；速度來自 `general.json`）。做不到的指令留空，不要用猜的：例如 Ty2 沒有任何壓力 output，制動閥又只有「一直排風」和「保持」，沒辦法調節，所以 `ty2.json` 的 `brake` 是空的，`SetBrakeAsync` 回傳 `Unsupported`。
 5. **用外部資料夾測試**：`srmqtt --profiles <資料夾> --unmapped`，或在 `SimRailMqttOptions.ProfileDirectory` 指向它。確認 `ProfileId`、`IsProfileKnown`、各欄位有值。
 6. **實測控制**：先測 `SetBrake`（寧可先確認制動方向和 EB 都正確再測牽引），確認 EB 的鎖定與解除程序在行進中和停車時都能做完。
+   - 用錄檔確認車**真的動了**（`trainset/speed`），不要只看手柄值。
+   - 至少測這幾種起步：剛載入、電制停車後、**EB 解除後馬上起步**（Impuls 的牽引鎖定只在這時出現）。
+   - ED250、Impuls、Dragon 2 要先在車上的 ETCS 螢幕完成啟動，不然動幾公尺就會觸發防溜制動。
+   - SHP／警醒裝置要按時確認，不然它自己的制動會混進量測結果。
 7. **收錄為內建車型**：把檔案放進 `src/SimRailConnect.Mqtt/Profiles/Data/`（會以內嵌資源打包），並補上重播或單元測試。

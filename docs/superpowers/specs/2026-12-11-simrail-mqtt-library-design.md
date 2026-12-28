@@ -201,7 +201,7 @@ float? raw = client.Raw.Get("physics_output_163/ed_pressure");  // 逃生門：�
 
 `Ready` 不保證每個欄位都有值。
 
-**中途才連上的限制**（設計者決定，接受這個限制）：如果在 session 進行中才連上，而且車是停著的，像 CD163 `speedometer` 這種只在變化時推送的欄位，會一直是 null，直到車開始動。使用端（SR-ATS）在速度未知時要維持故障狀態。正常用法是 SR-ATS 先啟動、持續重連，這樣在 session 開場時就已經連上，會收到完整的初始推送。
+**中途才連上的限制**（設計者決定，接受這個限制）：如果在 session 進行中才連上，而且車是停著的，像 CD163 `speedometer` 這種只在變化時推送的欄位，會一直是 null，直到車開始動。使用端（SR-ATS）在速度未知時要維持故障狀態。正常用法是 SR-ATS 先啟動、持續重連，這樣在 session 開場時就已經連上，會收到完整的初始推送。（2026-12-28 更新：所有車型的速度改用 `trainset/speed`，catalog 有目前值，所以速度不再受這個限制；制動缸、制動管等車上的 output 仍然受限。）
 
 **控制權**（設計者決定）：
 - 控制 API 要先呼叫 `Controls.Engage()` 才能用。沒有 Engage 時呼叫控制 API，會回傳 `NotEngaged`，不會寫入。
@@ -254,7 +254,7 @@ float? raw = client.Raw.Get("physics_output_163/ed_pressure");  // 逃生門：�
 **0–1 的意義**（設計者決定）：代表「指令的強度」，以全常用制動或最大牽引為 1，不保證跟減速度或牽引力成正比。ATO 和 TASC 需要的減速度控制，由使用端用實測的速度變化另外閉一層迴路。這樣庫不用知道列車動力學，也符合「演算法放在使用端」的原則。
 
 **緊急制動**（使用者決定）：一律把制動手柄放到 EB 位置，不使用緊急制動按鈕。
-- 每種車型在車型表裡指定「哪支手柄的哪個值是 EB」。依 wiki，大部分是 `main_brake`：
+- 每種車型在車型表裡指定「哪支手柄的哪個值是 EB」。依 wiki，大部分是 `main_brake`（2026-12-28 實測後，Impuls 用 `drive_handle` -1.001，其餘和下面相同，以車型表為準）：
   - EU07/EP08/ET22：8
   - CD163、Kibel：6
   - Pendolino：7
@@ -295,9 +295,9 @@ float? raw = client.Raw.Get("physics_output_163/ed_pressure");  // 逃生門：�
 - **按鈕型輸入**：遊戲不會自動彈回，所以要定義「按下值、放開值、按住時間」，庫負責按下再放開。
 - **未對照到的指令**：呼叫時拋出 `NotSupportedException`，或回傳 `Unsupported` 結果。不能默默不做。
 
-v1 收錄 **Impuls** 和 **CD163** 兩種實測過的車型。遇到未知車型時只套用 general，取不到的欄位回報 null，`IsProfileKnown = false`。
+v1 原本只收錄 **Impuls** 和 **CD163** 兩種實測過的車型。2026-12-28 追加（使用者要求加入所有遊戲內車輛）：ED250、Dragon 2、Traxx、Elf、EN57/EN71、EU07/EP08、ET22、Ty2，都在單機實測過；同一份車型表裡沒有實測的型號見 README。遇到未知車型時只套用 general，取不到的欄位回報 null，`IsProfileKnown = false`。
 
-**v1 的最低要求**（設計者決定）：每種車型至少要有速度、牽引、常用制動、緊急制動。ATO 和 TASC 不需要門和方向，所以這兩項如果還沒實測出 topic，v1 可以回報 `Unsupported`。
+**v1 的最低要求**（設計者決定）：每種車型至少要有速度、牽引、常用制動、緊急制動。例外是 Ty2（2026-12-28）：遊戲沒有推送任何壓力，制動閥也只有「一直排風」和「保持」，定時排風的結果又隨車列長度改變，所以不提供常用制動，`SetBrake` 回傳 `Unsupported`。ATO 和 TASC 不需要門和方向，所以這兩項如果還沒實測出 topic，v1 可以回報 `Unsupported`。
 
 ### 5.4 連線生命週期
 
@@ -307,8 +307,10 @@ v1 收錄 **Impuls** 和 **CD163** 兩種實測過的車型。遇到未知車型
 4. 選擇車型表：收到 `trainset/vehicle_designation` 就依它選擇；還沒收到時，依 catalog 裡出現的車型專屬 topic 前綴選擇（車型表裡宣告 `topicPrefixes`）。開場時收到 `vehicle_designation` 後，再查一次 catalog，補上 `trainset/*` 和 input 的目前值。
 5. `vehicle_designation` 或 `name` 改變（換車），或斷線重連時：清除車型相關的狀態，重新執行第 3、4 步。
 6. 斷線時，所有欄位標為未知（不能保留舊值），`Connection = Disconnected`。
+7. （2026-12-28 追加）單機重新開始任務時，連線不會中斷，同一車型也不會再推送 `vehicle_designation`，唯一的跡象是 catalog 的 input 消失。所以 `Ready` 時每 5 秒查一次 catalog（`CatalogPollInterval`，唯讀），input 消失就當成換車：清除狀態並釋放控制。
+8. （2026-12-28 追加）`vehicle_designation` 有時帶車號（`EN76-022`、`EP08-001`），先比對完整的值，再比對車型加分隔符號；都對不上才看前綴。
 
-Input 的目前值只能靠查 catalog 取得。v1 只在第 3、4 步查，加上庫自己寫入後記住的值。
+Input 的目前值只能靠查 catalog 取得。v1 只在第 3、4、7 步查，加上庫自己寫入後記住的值。
 
 `Ready` 的定義相應調整為：已連線、已選定車型表（依 designation 或 topic 前綴，或確定是未知車型），而且已拿到一份有 input 的 catalog。
 
@@ -411,6 +413,12 @@ bool hasRegulator = client.Controls.HasSpeedRegulator;
 - 使用者補充（2026-12-12）：Impuls 的制動只有主控制器在牽引 0%（0.001）時才緩解，空檔 0 保持制動；制動缸還有壓力時放 0.001 會鎖牽引，回空檔 0 解開。司機的操作：放 0.001 等制動缸歸零 → 回 0 → 推到要的牽引。
 - 車型表選填 `commands.tractionInterlock { feedback, releasedAtOrBelow, releaseValue, unlockValue, unlockMs = 500 }` 是起步程序：已 Engage、牽引需求 > 0、沒有制動需求時，feedback 已知而且高於門檻寫 `releaseValue`（緩解中）；降到門檻以下寫 `unlockValue` 並保持 `unlockMs`（解鎖，用注入的 TimeProvider 計時）；然後寫需求。需求變 0、制動需求、Release、EB 讓程序回到起點；feedback 又升到門檻以上從緩解重來。要求牽引時已經在門檻以下：只有知道牽引手柄不在 `releaseValue`（store 裡最後一次推送或寫入的值）才直接寫需求，否則先解鎖。Engage 和 EB 解除也讓程序回到起點；程序中 feedback 變成未知或 NaN 當作已緩解（先解鎖）。程序開始時未知（或 NaN）的 feedback 不擋，直接寫需求（制動缸第一次推送前仍有被鎖的風險）。牽引需求 0 照舊寫運轉位置。制動需求永遠優先；EB 期間不寫任何東西；EB 路徑不變。程序中的牽引仍回傳 `Ok`。驗證：牽引只能有一支手柄、不能有 speedRegulator、牽引段不能是 stepped；`releaseValue`、`unlockValue` 有限值；`unlockMs` > 0。Impuls：制動缸、0.1 bar、0.001、0、500 ms（門檻和時間是保守值，未實測；190202 錄檔顯示主控制器在 0 時制動缸降得慢，0.001 後降得快）。
 - 庫不操作停車制動。
+- **2026-12-28 實測後的修正：**
+  - Impuls 的 500 ms 解鎖步驟是必要的：空氣制動還有殘壓時（例如 EB 解除後）離開空檔會鎖住牽引，制動缸歸零也沒用，要回 0 才解開。但停車時回 0 會在半秒內重新施加 2.3 bar 的保持制動，照上面的規則會從頭重來，車永遠不動。所以追加選填的 `reapplyGraceMs`（Impuls 5000）：從解鎖開始算，這段時間內 `feedback` 高於門檻不重來。保持制動本身不會鎖牽引，給牽引後約 2 秒緩解。
+  - `unlockMs` 可以是 0（跳過解鎖）。牽引段可以是 `stepped`，但必須有 `released`。
+  - 同一個程序也用在 EU07 和 ET22：接觸器只在第 1 檔閉合，所以 `unlockValue` 是 1。
+  - 開始時 `feedback` 未知，但已知手柄停在 `releaseValue` 的話，先解鎖再寫需求。
+  - 偵測牽引鎖定和處理由使用端負責，庫只做預防的程序（使用者 2026-12-12 決定）。
 
 ## 6. 留給實作者決定的部分
 
@@ -422,6 +430,8 @@ bool hasRegulator = client.Controls.HasSpeedRegulator;
 - 速度積分的方法，例如梯形積分。
 
 ## 7. 待確認的問題（實作前要實測）
+
+> 2026-12-28：全部有答案，見 `docs/manual-test-checklist.md`。只剩 Impuls 的門：按鈕和燈號量到了，但沒有確認門真的打開，所以不收錄。
 
 1. **單位**：Impuls 的 `velocity` 和 `odometer` 的單位。CD163 的 `speedometer` 應該是 km/h。
 2. **制動 topic**：Impuls 的 general `main_brake` 和車型專屬的 `physics_input_impuls/main_brake`，哪一個真的控制制動？兩者的數值意義是什麼？

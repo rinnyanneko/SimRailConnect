@@ -2,6 +2,10 @@
 
 這份清單用來在遊戲裡回答設計文件第 7 節的問題，並補錄重播測試缺少的三種錄檔。結果填在每一節的「結果」欄位；錄檔放在 `mqtt-dumps/`（工具預設位置），回報時告訴我檔名就好。
 
+**狀態（2026-12-28）：** 全部項目都有結果，所有內建車型的驗收在第 D 節。2026-12-28 的測試都在單機的 Żmigród 測試環線（教學「在 Żmigród 進行車輛測試」，可以任選車型，環線有綠燈）；INT9 和 KU1 不在遊戲的伺服器清單裡，沒有測。
+
+**錄檔：** 2026-12-12 的原始錄檔和舊的 `tests/fixtures/` 隨未推送的舊分支遺失，下面提到的檔名只剩紀錄。現在的 `tests/fixtures/` 是從 2026-12-28 的單機錄檔剪出來的；`mqtt-dumps/` 不進版本控制。
+
 ## 0. 準備
 
 - 本清單的「Impuls」都是指 36WEd（遊戲裡只有這一款；設計文件舊稱 Impuls 2），topic 前綴是 `physics_input_impuls/`、`physics_output_impuls/`。
@@ -46,7 +50,7 @@
 
 **可選：** 單機任務如果有換車或換端（換駕駛室），用同一個指令錄一段，看 `trainset/name`、`vehicle_designation`、catalog 前綴有沒有變。
 
-結果：檔名 ______；做的是換車還是換端 ______；哪些值有變 ______
+結果（2026-12-28）：單機「重新開始」任務。同一車型時 broker 連線不中斷，也不會再推送 `vehicle_designation`，唯一的跡象是 catalog 的 input 先消失再出現（`tests/fixtures/restart-same-vehicle-163.jsonl`）；換車型時會推送新的 designation（`vehicle-change-impuls-163.jsonl`）。換端沒有測。
 
 ### A3. 斷線重連（同一台車）
 
@@ -67,12 +71,13 @@
 2. 用定速（建議 60 km/h，看儀表）跑滿 60 秒，期間不要加減速。
 3. 錄檔裡會有 `physics_output_impuls/velocity` 和 `physics_output_impuls/odometer`。
 
-結果：儀表速度 ______ km/h；`velocity` 的值 ______；60 秒內 `odometer` 增加 ______（定速 60 km/h 時，跑 60 秒應該是 1 km）
+結果（2026-12-28，36wed-001）：`velocity` 積分 671.5 m，`odometer` 增加 671.0 m（差 0.07%），所以是 km/h 和公尺。`trainset/speed` 和 `velocity` 相同，每台車都有，而且 catalog 有目前值，所以所有車型表的速度都改用 `trainset/speed`。
 
 **CD163：** 同樣做一次，看 `physics_output_163/speedometer`。
 
 結果（2026-12-12，`simrail-mqtt-20261212-105113.jsonl`）：遊戲 UI 顯示 120 km/h，車上速度表顯示 119。`speedometer` 是整數 km/h，對應的是車上速度表：重連錄檔裡它推送 120 之後又推送 119；用 `next_signal_distance` 的減少量推算，120 秒內平均 118.5 km/h，也比較接近 119。看起來是無條件捨去，所以實際速度可能比 `speedometer` 快到 1 km/h。
 **注意：** 定速期間 `speedometer` 完全沒有推送（只在值變化時推送），catalog 裡 output 的 `CurrentValue` 也是空字串。所以中途連上一台定速行駛的 CD163，速度會一直是未知（null），直到速度改變為止。Impuls 的 `velocity` 是浮點數、幾乎一直在變，沒有這個問題。
+**已解決（2026-12-28）：** CD163 改用 `trainset/speed`（浮點數，行駛中每秒約 10 次，中途連線馬上有值）。
 
 ### B2＋B3. 制動與牽引手柄（§7.2、§7.3）
 
@@ -92,12 +97,12 @@
 
 | 車型 | 檔名 | 操作時間點備註 |
 |---|---|---|
-| Impuls（36WEd） | | |
-| CD163 | | |
+| Impuls（36WEd） | `simrail-mqtt-20261212-185844`、`-190202`；`rec-20261228-104401` | 結果寫在 `impuls.json` 的 `$comment` |
+| CD163 | `simrail-mqtt-20261212-165017`、`-183901`；`rec-20261228-104401` | 結果寫在 `163.json` 的 `$comment` |
 
 **第二步：寫入測試。** 我看完錄檔後會給你確切的指令（要寫哪個 topic、什麼值）。目的是確認：general 和車型專屬的 topic 哪個有效、寫入後畫面上的手柄會不會跟著動。
 
-結果：______
+結果：有車型專屬手柄 topic 的車（Impuls、CD163、EN57/EN71、ET22）用車型專屬的；其他車型用 `physics_input_general/`。Impuls 實測寫 general 的 `main_brake` 沒有反應。
 
 ### B4. 緊急制動（§7.4）
 
@@ -113,9 +118,12 @@ python tools/mqtt-probe/simrail_mqtt_write_test.py --allow-dangerous --test phys
 
 | topic | Impuls 有效？ | CD163 有效？ | 寫回原值後 EB 會不會自己解除 |
 |---|---|---|---|
-| `emergency_brake_button_flag` | | | |
-| `emergency_brake_bt`（Impuls） | | — | |
-| `main_brake` EB 位 | | | |
+| `emergency_brake_button_flag` | 否 | 否（行駛中和停車都沒有作用） | — |
+| `emergency_brake_button` | 否 | 否（停車） | — |
+| `emergency_brake_bt`（Impuls） | 是：1 按下、-1 放開，2 秒內排空制動管；**同時跳開主斷路器**，之後方向只能切空檔 | — | 不會，要回 0 並按 `unlock_brake_pipe` |
+| EB 位 | 是：`drive_handle` -1.001 | 是：`main_brake` 6 | 不會，要執行解除程序 |
+
+（Impuls 是 2026-12-28 測的；CD163 的 flag 是 2026-12-12 行駛中和 2026-12-28 停車時。）庫只用 EB 位。
 
 ### B5. 手動操作和 MQTT 寫入的衝突（§7.5）
 
@@ -124,20 +132,23 @@ python tools/mqtt-probe/simrail_mqtt_write_test.py --allow-dangerous --test phys
 3. 接著用鍵盤把手柄往緩解推一格，再看 catalog 裡的值。
 4. 再寫一次 MQTT，看手柄是不是又跳回去。
 
-結果：後寫的覆蓋（是／否）______；鍵盤操作會不會被忽略 ______；搖桿（如果有）______
+結果（2026-12-28）：後做的動作算數。手動移動手柄後，遊戲不會推送新位置（只有 catalog 查得到）；庫不會重送沒有改變的需求，所以手柄會停在手動的位置，直到需求改變。沒有測：搖桿，以及用滑鼠拖動 `drive_handle`。
 
 ### B6. 門和方向（§7.6，可選，沒測就不寫進車型表）
 
 - Impuls：在月台上，分別寫 `physics_input_impuls/door_left=1`、`door_right=1`、`door_close=1`，以及 `direction_rq` 的幾個值。
 - CD163：`physics_input_163/direction_controller` 的各個值（先用鍵盤量，再寫）。
 
-結果：______
+結果（2026-12-28，停車）：
+- Impuls 方向：`direction_rq` 1 前進、2 空檔、-1 後退，再寫 0 放開；燈號 `direction_forward`、`direction_neutral`、`direction_backward` 馬上跟著變。主斷路器跳開時只接受空檔。已收錄。
+- CD163 方向：`direction_controller` 1 前進、0 空檔、-1 後退，是拉桿，寫完停在原位；沒有 output。前後各開了約一公尺確認。已收錄。
+- Impuls 門：`door_left`／`door_right` 按住約 4 秒，`door_*_allowed` 會亮約 15 秒（按 0.5 秒只會閃）；`door_close` 熄滅。**沒有看到門是否真的打開**（測試環線沒有月台），所以沒有收錄，`SetDoorsAsync` 回傳 `Unsupported`。
 
 ### B7. CD163 電制回饋（§7.7）
 
 行駛中用電制（`ed_brake`）減速，錄行駛，看 `physics_output_163/ed_pressure` 和 `brakecyl_pressure` 的變化。再只用空氣制動做一次。
 
-結果：電制時 ed_pressure ______；空氣制動時 brakecyl_pressure ______
+結果（2026-12-28）：只用 `brakecyl_pressure` 就夠。28 km/h 時要求 30%，制動缸保持 1.97 bar（目標 2.0）。`ed_pressure` 會跟著制動缸上升（停車 60% 時制動缸 4.0、`ed_pressure` 2.2），不需要另外算進回饋。
 
 ### B8. EB 解除程序（§7.8，最重要）
 
@@ -152,12 +163,14 @@ python tools/mqtt-probe/simrail_mqtt_write_test.py --allow-dangerous --test phys
 
 | | Impuls | CD163 |
 |---|---|---|
-| 解除的動作順序 | | |
-| 充風按鈕是哪個鍵／哪個 topic 有變化 | | |
-| 要按住多久（或按到哪個燈滅） | | |
-| 燈的 output topic（如果找得到） | | |
-| 從開始解除到制動缸壓力歸零幾秒 | | |
-| 行進中能不能解除 | | |
+| 解除的動作順序 | `drive_handle` 0 → 按住解鎖按鈕 → 等充風 | `main_brake` 3 → 等充風 → 4 |
+| 充風按鈕是哪個鍵／哪個 topic 有變化 | `physics_input_impuls/unlock_brake_pipe` | 不需要 |
+| 要按住多久（或按到哪個燈滅） | 1–4 秒，到 `brakepipelocked` 熄滅 | — |
+| 燈的 output topic（如果找得到） | `physics_output_impuls/brakepipelocked` | — |
+| 從開始解除到制動缸壓力歸零幾秒 | 約 18 秒（空檔時停在 2.3 bar 的保持制動） | 自動模式停在約 2 bar 的保持制動，約 13 秒 |
+| 行進中能不能解除 | 能（EN98A，12 km/h） | 能（24 km/h） |
+
+其他車型的解除程序寫在各車型表的 `emergencyRecovery` 和 `$comment`。
 
 結果（CD163，2026-12-12）：
 - 制動閥位置（`physics_input_163/main_brake`）：0 過充、1 強制鬆軔、2 停用、3 鬆軔、4 運轉/保持、5 緊軔、6 緊急緊軔。經過 2 時 `brake_cutout_lamp` 會亮。
@@ -177,7 +190,7 @@ python tools/mqtt-probe/simrail_mqtt_write_test.py --allow-dangerous --test phys
 
 用 CD163 開往一個紅燈或月台停車點，從約 1 km 外開始錄（`--duration 300 --repeat 1 --raw-log`），正常停車，停好後記下車頭和停止標或號誌的距離（目測就好）。我會用錄檔比較積分速度和 `next_signal_distance` 的變化。
 
-結果：檔名 ______；停車後目測離停止點 ______ m
+結果（2026-12-28，`rec-20261228-104401`）：以 `trainset/speed` 積分 611 m，和 `next_signal_distance` 的變化差 0.0–0.42 m，足夠 TASC 使用。車上速度表 `speedometer`（整數）在 90 m 內最多差 5.6 m，所以不用。
 
 ---
 
@@ -185,7 +198,8 @@ python tools/mqtt-probe/simrail_mqtt_write_test.py --allow-dangerous --test phys
 
 結果：
 - CD163：通過（2026-12-12，用 `samples/SimRailConnect.Mqtt.Sample`）。第一次驗收發現 EB 解除後會接回 EB 前的制動、全制動在 6.45–6.79 bar 來回跳；修正後（EB 解除後需求歸零、全制動直接寫緊軔、deadband 0.3）重測通過。`s 0` 只切斷牽引，符合預期。
-- Impuls 36WEd：待測。驗收時另外確認：停車制動開著時 `t` 回傳 `ParkingBrakeApplied`、主控制器不動；CD163 讀不到停車制動（按一下切換、沒有 output），不測這項。**電制停車後起步一定要能動**：用電制（`b`）停車，`b 0`（主控制器回 0，停著保持制動），再用 `t 0.3` 起步，確認依序是：主控制器 0.001 → 制動缸降到 0（0.1 bar 以下）→ 回 0 約 0.5 秒 → 推到 0.3，牽引沒有被鎖住、車真的起步。如果制動缸在 0.001 也降不到 0.1 bar 以下，或回 0 半秒不夠解鎖，要回報。
+- Impuls 36WEd：通過（2026-12-28）。停車制動開著時 `t` 回傳 `ParkingBrakeApplied`、主控制器不動；電制停車後可以再起步。
+- **驗收時發現並修正的錯誤：** Impuls 在 EB 解除後馬上起步會鎖住牽引（主控制器在 0.3、制動缸 0，車不動）。空氣制動還有殘壓時離開空檔就會鎖住，之後制動缸歸零也沒用，要回 0 才解開。程序現在是 0.001 → 制動缸降到 0.1 bar 以下 → 回 0 保持 500 ms → 需求，而且解鎖後 5 秒內不因保持制動回升而重來。修正後三次起步都成功，其中兩次在 EB 解除後馬上起步（EN98A-006）。
 
 1. `dotnet run --project src/SimRailConnect.Mqtt.Cli`：開 Impuls 和 CD163 各一次，確認狀態到 Ready、車型名稱正確、速度和儀表一致、號誌速度和距離合理、時間正確。
 2. 用 `samples/` 的小程式（Task 16 第二階段會寫好）依序呼叫 `SetTraction`、`SetBrake`、`EmergencyBrakeAsync(true)`、`EmergencyBrakeAsync(false)`，確認車真的有反應、EB 解除程序能跑完。
@@ -194,12 +208,44 @@ python tools/mqtt-probe/simrail_mqtt_write_test.py --allow-dangerous --test phys
 
 | 項目 | Impuls | CD163 |
 |---|---|---|
-| 狀態到 Ready、車型正確 | | |
-| 速度與儀表一致 | | |
-| 號誌、時間正確 | | |
-| 牽引有反應 | | |
-| 制動有反應 | | |
-| EB 施加 | | |
-| EB 解除完成 | | |
+| 狀態到 Ready、車型正確 | 是 | 是 |
+| 速度與儀表一致 | 是 | 是 |
+| 號誌、時間正確 | 是 | 是 |
+| 牽引有反應 | 是 | 是（調速器） |
+| 制動有反應 | 是 | 是 |
+| EB 施加 | 是 | 是 |
+| EB 解除完成 | 是，停車和行進中 | 是 |
 
-**已知限制（未解決，v1 不推估）：** CD163 停車或定速行駛時，速度一直是未知（`null`）。`physics_output_163/speedometer` 只在數值變化時推送，catalog 裡 output 的 `CurrentValue` 是空字串，也沒有其他速度的 output 可以代替。驗收時看到 CD163 停著或定速時速度顯示 `?` 是預期行為，不算失敗。ATO 不能把 `null` 當成 0。
+CD163 停車或定速時速度未知的限制，已經改用 `trainset/speed` 解決（見 B1）。
+
+---
+
+## D. 所有內建車型的驗收（2026-12-28，單機 Żmigród 測試環線）
+
+都經由這個庫操作（`samples/SimRailConnect.Mqtt.Sample`）。速度是錄檔裡 `trainset/speed` 的最大值。
+
+| 車 | 最高速度 | 施加 EB 時的速度 | EB 解除後再起步 | 備註 |
+| --- | --- | --- | --- | --- |
+| 36wed-001 | 49 km/h | 14 km/h | 是 | 需要先啟動 ETCS |
+| EN98A-006 | 27 km/h | 20 km/h | 是，制動缸還有 2.3 bar 時 | 需要先啟動 ETCS |
+| 163_021-9 | 40 km/h | 26 km/h（2026-12-12：83 km/h） | 是 | 行進中解除；前進和後退 |
+| ED250-001（量測：ED250-018） | 24 km/h | 2 km/h | 是 | 需要先啟動 ETCS |
+| E6ACTa-014 | 73 km/h | 停車 | 是 | 需要先啟動 ETCS |
+| E186-133、E186-134 | 86 km/h | 36 km/h | 是 | |
+| EU43-002 | 7 km/h | 2 km/h | 沒有測 | 只短距離試車 |
+| EN76-006 | 22 km/h | 停車 | 是 | |
+| EN96-001 | 48 km/h | 40 km/h | 是 | |
+| EN57-009 | 47 km/h | 30 km/h | 是 | |
+| EN71-004 | 31 km/h | 停車 | 是 | |
+| EU07-096、EU07-001 | 41 km/h | 39 km/h | 是 | EB 後常用制動正常（40% → 1.7 bar，全制動 4.07 bar） |
+| EP08-001 | 42 km/h | 26 km/h | 是 | EB 後常用制動正常（40% → 1.83 bar，全制動 4.12 bar） |
+| ET22-1163 | 33 km/h | 停車 | 是 | |
+| Ty2-70 | 27 km/h | 25 km/h | 是 | 沒有常用制動（`Unsupported`） |
+
+沒有測：
+
+- **BR285**：需要 DLC，測試的帳號沒有。車型表和 E186 共用。
+- **EP07、37WEa、ET25、E6ACTadb**：沒有載入過，和同一份車型表的其他車共用。
+- **Vectron**：遊戲有宣告 topic，但沒有列車使用。沒有車型表。
+- **多人伺服器**：以上都是單機。
+- **長編組**：機車都是單機車頭。車列越長，充風越久；解除程序的逾時已經放寬（EU07、EP08、ET22 是 180 秒），Ty2 是固定時間，會不夠。
