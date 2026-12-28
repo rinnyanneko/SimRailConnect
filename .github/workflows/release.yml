@@ -1,0 +1,40 @@
+name: release
+on:
+  push:
+    tags:
+      - "v*"
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      NUGET_SOURCE: https://code.mirukuneko.cc/api/packages/mirukuneko/nuget/index.json
+    steps:
+      # Secrets cannot be used directly in `if:`. Expose only whether the token is set; the token itself reaches the
+      # push step alone (not the build/test steps, which run repository code).
+      - name: Check for NuGet token
+        id: nuget
+        env:
+          HAS_TOKEN: ${{ secrets.FORGEJO_NUGET_TOKEN != '' }}
+        run: echo "has_token=$HAS_TOKEN" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet restore
+      - run: dotnet build -c Release --no-restore
+      - run: dotnet test -c Release --no-build
+      - name: Pack library and CLI
+        run: dotnet pack -c Release -p:Version=${GITHUB_REF_NAME#v} -o artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nupkg
+          path: artifacts/*.nupkg
+          if-no-files-found: error
+      - name: Push to Forgejo NuGet registry
+        if: ${{ steps.nuget.outputs.has_token == 'true' }}
+        env:
+          NUGET_TOKEN: ${{ secrets.FORGEJO_NUGET_TOKEN }}
+        run: dotnet nuget push "artifacts/*.nupkg" --source "$NUGET_SOURCE" --api-key "$NUGET_TOKEN" --skip-duplicate
+      - name: Skip push (no token)
+        if: ${{ steps.nuget.outputs.has_token != 'true' }}
+        run: echo "FORGEJO_NUGET_TOKEN is not set; packages were built and uploaded as an artifact only."

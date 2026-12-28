@@ -1,0 +1,24 @@
+{
+  "id": "test-segment-gap",
+  "designations": ["TEST3"],
+  "topicPrefixes": [],
+  "readings": {},
+  "handles": {
+    "ed_brake": { "topic": "physics_input_test/ed_brake", "runningValue": 0 },
+    "main_brake": { "topic": "physics_input_test/main_brake", "runningValue": 1 }
+  },
+  "commands": {
+    "traction": [],
+    "brake": [
+      {
+        "handle": "ed_brake", "from": 0, "to": 0.4,
+        "mapping": { "kind": "range", "segments": [ { "inFrom": 0, "inTo": 1, "outFrom": 0, "outTo": 1 } ] }
+      },
+      {
+        "handle": "main_brake", "from": 0.5, "to": 1,
+        "mapping": { "kind": "range", "segments": [ { "inFrom": 0, "inTo": 1, "outFrom": 2, "outTo": 5 } ] }
+      }
+    ],
+    "emergencyRecovery": []
+  }
+}

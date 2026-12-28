@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 rinnyanneko
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using SimRailConnect.Mqtt.Profiles;
+
+namespace SimRailConnect.Mqtt.Tests;
+
+/// <summary>Checks the embedded (built-in) vehicle profiles measured in the game.</summary>
+public class BundledProfileTests
+{
+    private const string ResourcePrefix = "SimRailConnect.Mqtt.Profiles.";
+
+    private static VehicleProfile Effective(string designation)
+    {
+        var resolved = new ProfileResolver(ProfileLoader.LoadGeneral(), ProfileLoader.LoadVehicles(null))
+            .ResolveByDesignation(designation);
+        Assert.True(resolved.IsKnown);
+        return resolved.Effective;
+    }
+
+    private static IEnumerable<string> EmbeddedProfileNames() =>
+        typeof(ProfileLoader).Assembly.GetManifestResourceNames()
+            .Where(n => n.StartsWith(ResourcePrefix, StringComparison.Ordinal) && n.EndsWith(".json", StringComparison.Ordinal));
+
+    private static string ReadEmbedded(string name)
+    {
+        using var stream = typeof(ProfileLoader).Assembly.GetManifestResourceStream(name)!;
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+    [Fact]
+    public void BundledProfiles_AllValidate()
+    {
+        var vehicles = ProfileLoader.LoadVehicles(null);
+        Assert.Contains(vehicles, v => v.Id == "163");
+        Assert.Contains(vehicles, v => v.Id == "impuls");
+        // Every embedded file (general included) parses and validates on its own.
+        foreach (var name in EmbeddedProfileNames())
+            ProfileLoader.Parse(ReadEmbedded(name), name);
+    }
+
+    [Fact]
+    public void BundledProfiles_EveryValueNamesItsSource()
+    {
+        foreach (var name in EmbeddedProfileNames().Where(n => !n.EndsWith("general.json", StringComparison.Ordinal)))
+        {
+            using var doc = JsonDocument.Parse(ReadEmbedded(name));
+            AssertCommented(doc.RootElement, name, "$");
+        }
+    }
+
+    // Every object that carries a value (a string or number other than "kind") must have a "$comment".
+    private static void AssertCommented(JsonElement element, string file, string path)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                var props = element.EnumerateObject().ToList();
+                var hasValue = props.Any(p => p.Name is not "$comment" and not "$schema" and not "kind"
+                    && p.Value.ValueKind is JsonValueKind.Number or JsonValueKind.String);
+                if (hasValue)
+                {
+                    Assert.True(props.Any(p => p.Name == "$comment" && p.Value.ValueKind == JsonValueKind.String
+                        && p.Value.GetString()!.Length > 0), $"{file}: {path} has no $comment");
+                }
+                foreach (var p in props) AssertCommented(p.Value, file, $"{path}.{p.Name}");
+                break;
+            case JsonValueKind.Array:
+                var i = 0;
+                foreach (var item in element.EnumerateArray()) AssertCommented(item, file, $"{path}[{i++}]");
+                break;
+        }
+    }
+
+    [Fact]
+    public void Schema_AllowsCommentInEveryClosedObject()
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "profile.schema.json")));
+        var closed = 0;
+        Walk(doc.RootElement, "$");
+        Assert.True(closed > 10, $"only {closed} closed objects found");
+
+        void Walk(JsonElement e, string path)
+        {
+            if (e.ValueKind == JsonValueKind.Object)
+            {
+                if (e.TryGetProperty("additionalProperties", out var ap) && ap.ValueKind == JsonValueKind.False)
+                {
+                    closed++;
+                    Assert.True(e.TryGetProperty("properties", out var props) && props.TryGetProperty("$comment", out _),
+                        $"{path} does not allow $comment");
+                }
+                foreach (var p in e.EnumerateObject()) Walk(p.Value, $"{path}.{p.Name}");
+            }
+            else if (e.ValueKind == JsonValueKind.Array)
+            {
+                var i = 0;
+                foreach (var item in e.EnumerateArray()) Walk(item, $"{path}[{i++}]");
+            }
+        }
+    }
+
+    [Fact]
+    public void Bundled163_HasMinimumCommands()
+    {
+        var p = Effective("163");
+        Assert.Equal("163", p.Id);
+        Assert.Equal("physics_output_163/speedometer", p.Readings[ReadingKeys.Speed].Topic);
+        Assert.Equal(1, p.Readings[ReadingKeys.Speed].Resolution);
+        Assert.Equal("physics_output_163/brakecyl_pressure", p.Readings[ReadingKeys.BrakeCylinder].Topic);
+        Assert.Equal("physics_output_163/pipe_pressure", p.Readings[ReadingKeys.BrakePipe].Topic);
+        Assert.Equal("physics_output_general/speed_ctrl_status", p.Readings[ReadingKeys.SpeedRegulatorActive].Topic);
+        Assert.Equal("trainset/next_signal_distance", p.Readings[ReadingKeys.NextSignalDistance].Topic); // merged from general
+        Assert.False(p.Readings.ContainsKey(ReadingKeys.Odometer));
+
+        Assert.Equal(new HandleDef("physics_input_163/main_brake", 4), p.Handles["main_brake"]);
+        var brake = Assert.Single(p.Commands.Brake);
+        Assert.Equal("main_brake", brake.Handle);
+        var stepped = Assert.IsType<SteppedMapping>(brake.Mapping);
+        Assert.Equal((3f, 4f, 5f), (stepped.Decrease, stepped.Hold, stepped.Increase));
+        Assert.Equal(new FeedbackTerm("physics_output_163/brakecyl_pressure", 1), Assert.Single(stepped.Feedback));
+        Assert.Equal(6.75, stepped.FeedbackMax);
+        Assert.Equal(0.3, stepped.Deadband);
+
+        Assert.Empty(p.Commands.Traction);
+        Assert.Equal(new EmergencyDef("main_brake", 6), p.Commands.Emergency);
+
+        Assert.Equal(3, p.Commands.EmergencyRecovery.Count);
+        Assert.Equal(new SetStep("main_brake", 3), p.Commands.EmergencyRecovery[0]);
+        var wait = Assert.IsType<WaitUntilStep>(p.Commands.EmergencyRecovery[1]);
+        Assert.Equal(new Condition("physics_output_163/pipe_pressure", ConditionOp.Gte, 4.8f), wait.Until);
+        Assert.Equal(30000, wait.TimeoutMs);
+        Assert.Equal(new SetStep("main_brake", 4), p.Commands.EmergencyRecovery[2]);
+
+        var r = p.Commands.SpeedRegulator;
+        Assert.NotNull(r);
+        Assert.Equal(new RegulatorEnableDef("physics_input_163/control_mode", 1), r.Enable);
+        Assert.Equal("physics_input_163/speed_ctrl_rq", r.Setpoint.Topic);
+        Assert.Equal(Enumerable.Range(0, 13).Select(i => i * 10f), r.Setpoint.Values);
+        Assert.Equal((0f, 1000, 5000), (r.Setpoint.ReleaseValue, r.Setpoint.PressMs, r.Setpoint.RepressIntervalMs));
+        Assert.Equal(new RegulatorModeDef("physics_input_163/driving_mode", 0, 1, 2, 3, 5), r.Mode);
+    }
+
+    [Fact]
+    public void BundledImpuls_HasMinimumCommands()
+    {
+        var p = Effective("36WEd");
+        Assert.Equal("impuls", p.Id);
+        Assert.Equal("physics_output_impuls/velocity", p.Readings[ReadingKeys.Speed].Topic);
+        Assert.Equal(1, p.Readings[ReadingKeys.Speed].Scale);
+        Assert.Equal("physics_output_impuls/odometer", p.Readings[ReadingKeys.Odometer].Topic);
+        Assert.Equal("physics_output_impuls/brakecyl_pressure", p.Readings[ReadingKeys.BrakeCylinder].Topic);
+        Assert.Equal("physics_output_impuls/pipe_pressure", p.Readings[ReadingKeys.BrakePipe].Topic);
+        Assert.All(p.Handles.Values, h => Assert.StartsWith("physics_input_impuls/", h.Topic));
+        Assert.Equal(new HandleDef("physics_input_impuls/drive_handle", 0), p.Handles["drive_handle"]);
+        Assert.Equal(new HandleDef("physics_input_impuls/main_brake", 1), p.Handles["main_brake"]);
+
+        var traction = Assert.Single(p.Commands.Traction);
+        Assert.Equal("drive_handle", traction.Handle);
+        Assert.Equal(new RangeSegment(0, 1, 0, 1), Assert.Single(Assert.IsType<RangeMapping>(traction.Mapping).Segments));
+
+        var brake = Assert.Single(p.Commands.Brake);
+        Assert.Equal("drive_handle", brake.Handle);
+        Assert.Equal(new RangeSegment(0, 1, 0, -1), Assert.Single(Assert.IsType<RangeMapping>(brake.Mapping).Segments));
+
+        Assert.Equal(new EmergencyDef("drive_handle", -1.001f), p.Commands.Emergency);
+        Assert.Equal("physics_output_impuls/spring_brake_active", p.Readings[ReadingKeys.ParkingBrakeActive].Topic);
+        Assert.Equal(new TractionInterlockDef("physics_output_impuls/brakecyl_pressure", 0.1, 0.001f, 0f, 500), p.Commands.TractionInterlock);
+        Assert.Null(p.Commands.SpeedRegulator);
+
+        Assert.Equal(3, p.Commands.EmergencyRecovery.Count);
+        Assert.Equal(new SetStep("drive_handle", 0), p.Commands.EmergencyRecovery[0]);
+        var hold = Assert.IsType<HoldUntilStep>(p.Commands.EmergencyRecovery[1]);
+        Assert.Equal("physics_input_impuls/unlock_brake_pipe", hold.Topic);
+        Assert.Equal((1f, 0f, 15000), (hold.Pressed, hold.Released, hold.TimeoutMs));
+        Assert.Equal(new Condition("physics_output_impuls/brakepipelocked", ConditionOp.Eq, 0), hold.Until);
+        var wait = Assert.IsType<WaitUntilStep>(p.Commands.EmergencyRecovery[2]);
+        Assert.Equal(new Condition("physics_output_impuls/pipe_pressure", ConditionOp.Gte, 4.7f), wait.Until);
+        Assert.Equal(30000, wait.TimeoutMs);
+    }
+
+    [Fact]
+    public void ExternalProfileWithSameId_ReplacesBundled_InPrefixResolution()
+    {
+        var vehicles = ProfileLoader.LoadVehicles(Path.Combine(AppContext.BaseDirectory, "TestProfiles", "override"));
+        Assert.Single(vehicles, v => v.Id == "163");
+        var resolver = new ProfileResolver(ProfileLoader.LoadGeneral(), vehicles);
+        var byPrefix = resolver.ResolveByCatalog(Fixtures.LoadCatalog("cd163-midsession.jsonl"))!;
+        Assert.Equal("163", byPrefix.Effective.Id);
+        Assert.Equal("physics_output_163/override_speed", byPrefix.Effective.Readings[ReadingKeys.Speed].Topic);
+        Assert.Null(byPrefix.Effective.Commands.SpeedRegulator); // nothing of the bundled 163 is left
+        Assert.Equal("physics_output_163/override_speed",
+            resolver.ResolveByDesignation("163").Effective.Readings[ReadingKeys.Speed].Topic);
+    }
+
+    [Fact]
+    public void BundledProfiles_ResolveByCatalogPrefix()
+    {
+        var resolver = new ProfileResolver(ProfileLoader.LoadGeneral(), ProfileLoader.LoadVehicles(null));
+        Assert.Equal("163", resolver.ResolveByCatalog(Fixtures.LoadCatalog("cd163-midsession.jsonl"))!.Effective.Id);
+        Assert.Equal("impuls", resolver.ResolveByCatalog(Fixtures.LoadCatalog("impuls-midsession.jsonl"))!.Effective.Id);
+    }
+}

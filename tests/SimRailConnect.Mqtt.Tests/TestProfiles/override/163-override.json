@@ -1,0 +1,10 @@
+{
+  "$schema": "../../../../src/SimRailConnect.Mqtt/Profiles/profile.schema.json",
+  "$comment": "Test: an external profile with the bundled id '163' replaces the bundled one.",
+  "id": "163",
+  "designations": ["163"],
+  "topicPrefixes": ["physics_input_163/", "physics_output_163/"],
+  "readings": {
+    "speed": { "topic": "physics_output_163/override_speed" }
+  }
+}

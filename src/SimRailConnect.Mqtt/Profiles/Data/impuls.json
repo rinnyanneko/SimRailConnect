@@ -1,0 +1,94 @@
+{
+  "$schema": "../profile.schema.json",
+  "$comment": "Impuls 36WEd (the only Impuls in game; 'Impuls 2' in older notes means this vehicle, user-confirmed 2026-12-12). designation '36wed' measured 2026-12-12 (simrail-mqtt-20261212-104115); topic prefixes from its catalog; the prefix match is relied on while the designation has not been pushed yet (mid-session connect, vehicle-change-1-impuls). Only physics_input_impuls/* inputs work: physics_input_general/main_brake had no effect (simrail-mqtt-write-20261212-190343 / -190356).",
+  "id": "impuls",
+  "designations": ["36wed"],
+  "topicPrefixes": ["physics_input_impuls/", "physics_output_impuls/"],
+  "readings": {
+    "speed": {
+      "$comment": "measured 2026-12-12, simrail-mqtt-20261212-104115: km/h, float (integrated 230.2 m against the odometer's 228.3 m).",
+      "topic": "physics_output_impuls/velocity", "scale": 1
+    },
+    "odometer": {
+      "$comment": "measured 2026-12-12, simrail-mqtt-20261212-104115: metres (230.2 m integrated speed vs 228.3 m odometer).",
+      "topic": "physics_output_impuls/odometer", "scale": 1
+    },
+    "brakeCylinder": {
+      "$comment": "measured 2026-12-12, simrail-mqtt-20261212-190202 / write test 190343: bar.",
+      "topic": "physics_output_impuls/brakecyl_pressure", "scale": 1
+    },
+    "brakePipe": {
+      "$comment": "measured 2026-12-12, simrail-mqtt-20261212-190202: bar (back to 4.8 about 2 s after the lock lamp goes off).",
+      "topic": "physics_output_impuls/pipe_pressure", "scale": 1
+    },
+    "parkingBrakeActive": {
+      "$comment": "catalog of simrail-mqtt-20261212-190202 (output, float 0/1); user-confirmed 2026-12-12: traction applied with the parking brake on locks traction until drive_handle returns to 0.",
+      "topic": "physics_output_impuls/spring_brake_active"
+    }
+  },
+  "handles": {
+    "drive_handle": {
+      "$comment": "master controller, user-confirmed 2026-12-12 (185844 / 190202): 0 to 1 traction, 0 to -1 electric brake, -1.001 emergency. Running = 0.",
+      "topic": "physics_input_impuls/drive_handle", "runningValue": 0
+    },
+    "main_brake": {
+      "$comment": "train brake valve, 2026-12-12 (write test 190343): 0 overcharge, 1 running, 2 brake decrease, 3 brake hold, 4 brake increase, 5 emergency. Running = 1. Not used for service braking in v1.",
+      "topic": "physics_input_impuls/main_brake", "runningValue": 1
+    }
+  },
+  "commands": {
+    "tractionInterlock": {
+      "$comment": "user procedure 2026-12-12: the brakes release only with drive_handle at traction 0% (0.001), neutral 0 keeps them applied; 0.001 while the brake-cylinder gauge is above 0 locks traction, neutral 0 clears the lock. So: hold 0.001 until the gauge reads 0, then 0 for unlockMs, then the demand. 190202 shows the brake cylinder decaying slowly at 0 and fast after 0.001. 0.1 bar is a conservative, unmeasured threshold; unlockMs 500 unmeasured.",
+      "feedback": "physics_output_impuls/brakecyl_pressure", "releasedAtOrBelow": 0.1,
+      "releaseValue": 0.001, "unlockValue": 0, "unlockMs": 500
+    },
+    "traction": [
+      {
+        "$comment": "traction on the master controller (185844 / 190202).",
+        "handle": "drive_handle", "from": 0, "to": 1,
+        "mapping": {
+          "kind": "range",
+          "segments": [
+            { "$comment": "0 -> 0 (neutral) ... 1 -> 1 (full traction).", "inFrom": 0, "inTo": 1, "outFrom": 0, "outTo": 1 }
+          ]
+        }
+      }
+    ],
+    "brake": [
+      {
+        "$comment": "electric brake on the master controller (185844 / 190202); the brake valve main_brake is not used for service braking in v1.",
+        "handle": "drive_handle", "from": 0, "to": 1,
+        "mapping": {
+          "kind": "range",
+          "segments": [
+            { "$comment": "0 -> 0 ... 1 -> -1 (full electric brake); NOT -1.001, that is the emergency brake.", "inFrom": 0, "inTo": 1, "outFrom": 0, "outTo": -1 }
+          ]
+        }
+      }
+    ],
+    "emergency": {
+      "$comment": "master controller pulled fully back, user-confirmed 2026-12-12 (185844 / 190202).",
+      "handle": "drive_handle", "value": -1.001
+    },
+    "emergencyRecovery": [
+      {
+        "kind": "set",
+        "$comment": "master controller back to 0, measured 2026-12-12, simrail-mqtt-20261212-190202.",
+        "handle": "drive_handle", "value": 0
+      },
+      {
+        "kind": "holdUntil",
+        "$comment": "hold unlock_brake_pipe until the brake-pipe lock lamp goes off (~4 s measured, 190202); 15 s timeout.",
+        "topic": "physics_input_impuls/unlock_brake_pipe", "pressed": 1, "released": 0,
+        "until": { "$comment": "lock lamp off (190202).", "topic": "physics_output_impuls/brakepipelocked", "op": "eq", "value": 0 },
+        "timeoutMs": 15000
+      },
+      {
+        "kind": "waitUntil",
+        "$comment": "pipe recharged ~2 s after the lamp goes off (190202); 30 s timeout.",
+        "until": { "$comment": "pipe pressure, bar (190202).", "topic": "physics_output_impuls/pipe_pressure", "op": "gte", "value": 4.7 },
+        "timeoutMs": 30000
+      }
+    ]
+  }
+}

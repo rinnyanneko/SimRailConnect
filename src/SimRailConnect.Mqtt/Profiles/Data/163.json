@@ -1,0 +1,87 @@
+{
+  "$schema": "../profile.schema.json",
+  "$comment": "CD163. designation '163' measured 2026-12-12 (simrail-mqtt-20261212-104934, -105408; cd163-session-start 202353); topic prefixes from the catalog of the same recordings.",
+  "id": "163",
+  "designations": ["163"],
+  "topicPrefixes": ["physics_input_163/", "physics_output_163/"],
+  "readings": {
+    "speed": {
+      "$comment": "measured 2026-12-12, simrail-mqtt-20261212-105113: cab gauge in km/h, integer, truncated (may read up to 1 km/h low); pushed only when it changes, so a constant speed is never pushed.",
+      "topic": "physics_output_163/speedometer", "scale": 1, "resolution": 1
+    },
+    "brakeCylinder": {
+      "$comment": "measured 2026-12-12, simrail-mqtt-20261212-165017 / -183901: bar.",
+      "topic": "physics_output_163/brakecyl_pressure", "scale": 1
+    },
+    "brakePipe": {
+      "$comment": "measured 2026-12-12, simrail-mqtt-20261212-183901: bar (drops to 0.45 on EB, recharges to ~4.9).",
+      "topic": "physics_output_163/pipe_pressure", "scale": 1
+    },
+    "speedRegulatorActive": {
+      "$comment": "measured 2026-12-12 (spec 5.10), simrail-mqtt-20261212-165017 / -170056, write tests 170038 / 170302: 1 while control_mode is automatic.",
+      "topic": "physics_output_general/speed_ctrl_status", "scale": 1
+    }
+  },
+  "handles": {
+    "main_brake": {
+      "$comment": "brake valve, positions from the user's screenshot (2026-12-12): 0 overcharge, 1 forced release, 2 cut-out (never write), 3 release, 4 running/hold, 5 apply, 6 emergency. Running = 4.",
+      "topic": "physics_input_163/main_brake", "runningValue": 4
+    }
+  },
+  "commands": {
+    "traction": [],
+    "brake": [
+      {
+        "$comment": "service brake on the valve, whole 0-1 range.",
+        "handle": "main_brake", "from": 0, "to": 1,
+        "mapping": {
+          "kind": "stepped",
+          "$comment": "self-centring valve positions: decrease 3 (release), hold 4 (running/hold), increase 5 (apply). feedbackMax 6.75: full service 6.75-6.79 bar measured 2026-12-12 (simrail-mqtt-20261212-165017 and in-game acceptance). deadband 0.3: with 0.05 the loop hunted +-0.3 bar in the acceptance run (2026-12-12).",
+          "decrease": 3, "hold": 4, "increase": 5,
+          "feedback": [
+            { "$comment": "brake cylinder pressure, bar (165017).", "topic": "physics_output_163/brakecyl_pressure", "weight": 1 }
+          ],
+          "feedbackMax": 6.75, "deadband": 0.3
+        }
+      }
+    ],
+    "emergency": {
+      "$comment": "valve position 6 (emergency), measured 2026-12-12, simrail-mqtt-20261212-183901: pipe to 0.45 bar, stopped from 83 km/h in 21 s.",
+      "handle": "main_brake", "value": 6
+    },
+    "emergencyRecovery": [
+      {
+        "kind": "set",
+        "$comment": "measured 2026-12-12, simrail-mqtt-20261212-183901 (manual mode): pushing straight to 3 (release) recharges the pipe, no button needed.",
+        "handle": "main_brake", "value": 3
+      },
+      {
+        "kind": "waitUntil",
+        "$comment": "pipe back to ~4.9 bar (183901); 30 s timeout.",
+        "until": { "$comment": "pipe pressure, bar (183901).", "topic": "physics_output_163/pipe_pressure", "op": "gte", "value": 4.8 },
+        "timeoutMs": 30000
+      },
+      {
+        "kind": "set",
+        "$comment": "back to 4 (running/hold) once recharged (183901).",
+        "handle": "main_brake", "value": 4
+      }
+    ],
+    "speedRegulator": {
+      "enable": {
+        "$comment": "spec 5.10, measured 2026-12-12 (write tests 170038 / 170302): control_mode 1 automatic, 0 manual.",
+        "topic": "physics_input_163/control_mode", "on": 1
+      },
+      "setpoint": {
+        "$comment": "spec 5.10, measured 2026-12-12 (170038 / 170302): write the speed for 1 s, then 0; the keypad offers 0-120 in steps of 10 (user). The current setpoint cannot be read, so it is re-pressed every 5 s.",
+        "topic": "physics_input_163/speed_ctrl_rq",
+        "values": [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120],
+        "releaseValue": 0, "pressMs": 1000, "repressIntervalMs": 5000
+      },
+      "mode": {
+        "$comment": "spec 5.10, measured 2026-12-12 (165017 / 170056 / 171046): driving_mode 0 stop, 1 coast, 2 run, 3 start; start until 5 km/h (user).",
+        "topic": "physics_input_163/driving_mode", "stop": 0, "coast": 1, "run": 2, "start": 3, "startUntilKmh": 5
+      }
+    }
+  }
+}

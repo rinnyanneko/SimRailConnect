@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>SimRailConnect.Mqtt.Cli</RootNamespace>
+    <AssemblyName>srmqtt</AssemblyName>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>srmqtt</ToolCommandName>
+    <PackageId>SimRailConnect.Mqtt.Cli</PackageId>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <Description>srmqtt: read-only live view of SimRail's MQTT data as unified by SimRailConnect.Mqtt.</Description>
+    <Authors>rinnyanneko</Authors>
+    <Copyright>Copyright (c) 2026 rinnyanneko</Copyright>
+    <PackageTags>simrail;mqtt;train;simulator;dotnet-tool</PackageTags>
+    <PackageProjectUrl>https://github.com/rinnyanneko/SimRailConnect</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/rinnyanneko/SimRailConnect.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="\" />
+    <ProjectReference Include="../SimRailConnect.Mqtt/SimRailConnect.Mqtt.csproj" />
+    <InternalsVisibleTo Include="SimRailConnect.Mqtt.Tests" />
+  </ItemGroup>
+</Project>

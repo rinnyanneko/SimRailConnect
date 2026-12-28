@@ -1,0 +1,380 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SimRailConnect.Mqtt vehicle profile",
+  "description": "Maps SimRail MQTT topics for one vehicle type (or general.json). A vehicle profile is overlaid on general.json: readings and handles override by key; each commands property replaces general's when it is non-null and non-empty. Polymorphic objects must have \"kind\" as their FIRST property (a \"$comment\" may come before it).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id"],
+  "properties": {
+    "$comment": { "$ref": "#/$defs/comment" },
+    "$schema": { "type": "string" },
+    "id": { "type": "string", "minLength": 1 },
+    "designations": {
+      "description": "Values of trainset/vehicle_designation that select this profile.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "topicPrefixes": {
+      "description": "Catalog topic prefixes (Inputs or Outputs) that identify this vehicle, e.g. physics_input_163/.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "readings": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "speed", "odometer", "brakeCylinder", "brakePipe",
+          "nextSignalDistance", "nextSignalSpeed", "nextSignalNextSpeed", "nextSignalShuntingSpeed",
+          "nextDistantSignalDistance", "brakingFactor", "mass", "length",
+          "timeHours", "timeMinutes", "timeSeconds", "isBotDriving",
+          "directionForward", "directionNeutral", "directionReverse",
+          "doorLeftOpen", "doorRightOpen",
+          "shpDisabled", "caDisabled", "sifaDisabled", "etcsDisabled", "shpLamp", "caLamp", "speedRegulatorActive",
+          "parkingBrakeActive"
+        ]
+      },
+      "additionalProperties": { "$ref": "#/$defs/readingMap" }
+    },
+    "handles": {
+      "description": "Writable handles keyed by handle id.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/handleDef" }
+    },
+    "commands": { "$ref": "#/$defs/commandMap" }
+  },
+  "$defs": {
+    "comment": { "type": "string", "description": "Free-text note (e.g. where a value was measured). Allowed in every object; the loader ignores it." },
+    "topic": { "type": "string", "minLength": 1 },
+    "unit": { "type": "number", "minimum": 0, "maximum": 1 },
+    "positiveMs": { "type": "integer", "exclusiveMinimum": 0 },
+    "readingMap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["topic"],
+      "description": "value = raw * scale + offset",
+      "properties": {
+        "$comment": { "$ref": "#/$defs/comment" },
+        "topic": { "$ref": "#/$defs/topic" },
+        "scale": { "type": "number", "default": 1 },
+        "offset": { "type": "number", "default": 0 },
+        "resolution": { "type": ["number", "null"], "exclusiveMinimum": 0 }
+      }
+    },
+    "handleDef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["topic", "runningValue"],
+      "properties": {
+        "$comment": { "$ref": "#/$defs/comment" },
+        "topic": { "$ref": "#/$defs/topic" },
+        "runningValue": { "type": "number", "description": "Neutral / running position." }
+      }
+    },
+    "commandMap": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "$comment": { "$ref": "#/$defs/comment" },
+        "traction": { "$ref": "#/$defs/segmentList" },
+        "brake": { "$ref": "#/$defs/segmentList" },
+        "emergency": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["handle", "value"],
+              "properties": { "$comment": { "$ref": "#/$defs/comment" }, "handle": { "type": "string", "minLength": 1 }, "value": { "type": "number" } }
+            }
+          ]
+        },
+        "emergencyRecovery": {
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/recoveryStep" }
+        },
+        "direction": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["forward", "neutral", "reverse"],
+              "properties": {
+                "$comment": { "$ref": "#/$defs/comment" },
+                "forward": { "$ref": "#/$defs/pressDef" },
+                "neutral": { "$ref": "#/$defs/pressDef" },
+                "reverse": { "$ref": "#/$defs/pressDef" }
+              }
+            }
+          ]
+        },
+        "tractionInterlock": {
+          "description": "Optional departure sequence. While feedback is known and above releasedAtOrBelow, traction handles are written releaseValue (releases the brakes); once at or below, unlockValue for unlockMs (clears a traction lock), then the demand. Unknown feedback does not block.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["feedback", "releasedAtOrBelow", "releaseValue", "unlockValue"],
+              "properties": {
+                "$comment": { "$ref": "#/$defs/comment" },
+                "feedback": { "$ref": "#/$defs/topic" },
+                "releasedAtOrBelow": { "type": "number", "minimum": 0 },
+                "releaseValue": { "type": "number", "description": "Written while the brakes release (Impuls: traction 0%, 0.001)." },
+                "unlockValue": { "type": "number", "description": "Written once released, to clear a lock (Impuls: neutral, 0)." },
+                "unlockMs": { "type": "integer", "minimum": 1, "default": 500, "description": "How long unlockValue is held before the demand." }
+              }
+            }
+          ]
+        },
+        "speedRegulator": {
+          "description": "Optional on-board speed regulator (e.g. CD163). All fields are required except enable.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["setpoint", "mode"],
+              "properties": {
+                "$comment": { "$ref": "#/$defs/comment" },
+                "enable": {
+                  "oneOf": [
+                    { "type": "null" },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["topic", "on"],
+                      "properties": { "$comment": { "$ref": "#/$defs/comment" }, "topic": { "$ref": "#/$defs/topic" }, "on": { "type": "number" } }
+                    }
+                  ]
+                },
+                "setpoint": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["topic", "values", "releaseValue", "pressMs", "repressIntervalMs"],
+                  "properties": {
+                    "$comment": { "$ref": "#/$defs/comment" },
+                    "topic": { "$ref": "#/$defs/topic" },
+                    "values": {
+                      "description": "Selectable target speeds in km/h, strictly ascending, each >= 0; the first must equal releaseValue (the stop setting).",
+                      "type": "array",
+                      "minItems": 1,
+                      "items": { "type": "number", "minimum": 0 }
+                    },
+                    "releaseValue": { "type": "number" },
+                    "pressMs": { "$ref": "#/$defs/positiveMs" },
+                    "repressIntervalMs": { "$ref": "#/$defs/positiveMs", "description": "Must be greater than pressMs." }
+                  }
+                },
+                "mode": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["topic", "stop", "coast", "run", "start", "startUntilKmh"],
+                  "properties": {
+                    "$comment": { "$ref": "#/$defs/comment" },
+                    "topic": { "$ref": "#/$defs/topic" },
+                    "stop": { "type": "number" },
+                    "coast": { "type": "number" },
+                    "run": { "type": "number" },
+                    "start": { "type": "number" },
+                    "startUntilKmh": { "type": "number", "minimum": 0 }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "doors": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "$comment": { "$ref": "#/$defs/comment" },
+                "openLeft": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/pressDef" }] },
+                "openRight": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/pressDef" }] },
+                "close": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/pressDef" }] }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "segmentList": {
+      "description": "Ordered, contiguous segments covering [0,1]: first from = 0, each from = previous to, last to = 1.",
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["handle", "from", "to", "mapping"],
+        "properties": {
+          "$comment": { "$ref": "#/$defs/comment" },
+          "handle": { "type": "string", "minLength": 1, "description": "Must be a key of handles." },
+          "from": { "$ref": "#/$defs/unit" },
+          "to": { "$ref": "#/$defs/unit" },
+          "mapping": { "$ref": "#/$defs/handleMapping" }
+        }
+      }
+    },
+    "handleMapping": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": { "$comment": { "$ref": "#/$defs/comment" }, "kind": { "enum": ["range", "positions", "stepped"] } },
+      "oneOf": [
+        {
+          "properties": {
+            "$comment": { "$ref": "#/$defs/comment" },
+            "kind": { "const": "range" },
+            "segments": {
+              "description": "Ordered, non-overlapping; first inFrom = 0, last inTo = 1. Gaps are allowed.",
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["inFrom", "inTo", "outFrom", "outTo"],
+                "properties": {
+                  "$comment": { "$ref": "#/$defs/comment" },
+                  "inFrom": { "$ref": "#/$defs/unit" },
+                  "inTo": { "$ref": "#/$defs/unit" },
+                  "outFrom": { "type": "number" },
+                  "outTo": { "type": "number" }
+                }
+              }
+            }
+          },
+          "required": ["kind", "segments"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "$comment": { "$ref": "#/$defs/comment" },
+            "kind": { "const": "positions" },
+            "positions": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["value", "level"],
+                "properties": { "$comment": { "$ref": "#/$defs/comment" }, "value": { "type": "number" }, "level": { "type": "number" } }
+              }
+            },
+            "rounding": { "enum": ["atLeast", "nearest"], "default": "atLeast" }
+          },
+          "required": ["kind", "positions"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "$comment": { "$ref": "#/$defs/comment" },
+            "kind": { "const": "stepped" },
+            "decrease": { "type": "number" },
+            "hold": { "type": "number" },
+            "increase": { "type": "number" },
+            "feedback": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["topic", "weight"],
+                "properties": { "$comment": { "$ref": "#/$defs/comment" }, "topic": { "$ref": "#/$defs/topic" }, "weight": { "type": "number" } }
+              }
+            },
+            "feedbackMax": { "type": "number", "exclusiveMinimum": 0 },
+            "deadband": { "type": "number", "minimum": 0 },
+            "releaseStallMs": { "$ref": "#/$defs/positiveMs", "default": 3000, "description": "While releasing (writing decrease): if the feedback has not fallen by more than deadband within this time, write hold once and stop until the demand changes." }
+          },
+          "required": ["kind", "decrease", "hold", "increase", "feedback", "feedbackMax", "deadband"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["topic", "op", "value"],
+      "properties": {
+        "$comment": { "$ref": "#/$defs/comment" },
+        "topic": { "$ref": "#/$defs/topic" },
+        "op": { "enum": ["eq", "gte", "lte"] },
+        "value": { "type": "number" }
+      }
+    },
+    "pressDef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["topic", "pressed", "released", "holdMs"],
+      "properties": {
+        "$comment": { "$ref": "#/$defs/comment" },
+        "topic": { "$ref": "#/$defs/topic" },
+        "pressed": { "type": "number" },
+        "released": { "type": "number" },
+        "holdMs": { "$ref": "#/$defs/positiveMs" }
+      }
+    },
+    "recoveryStep": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": { "$comment": { "$ref": "#/$defs/comment" }, "kind": { "enum": ["set", "press", "holdUntil", "wait", "waitUntil"] } },
+      "oneOf": [
+        {
+          "properties": {
+            "$comment": { "$ref": "#/$defs/comment" },
+            "kind": { "const": "set" },
+            "handle": { "type": "string", "minLength": 1 },
+            "value": { "type": "number" }
+          },
+          "required": ["kind", "handle", "value"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "$comment": { "$ref": "#/$defs/comment" },
+            "kind": { "const": "press" },
+            "topic": { "$ref": "#/$defs/topic" },
+            "pressed": { "type": "number" },
+            "released": { "type": "number" },
+            "holdMs": { "$ref": "#/$defs/positiveMs" }
+          },
+          "required": ["kind", "topic", "pressed", "released", "holdMs"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "$comment": { "$ref": "#/$defs/comment" },
+            "kind": { "const": "holdUntil" },
+            "topic": { "$ref": "#/$defs/topic" },
+            "pressed": { "type": "number" },
+            "released": { "type": "number" },
+            "until": { "$ref": "#/$defs/condition" },
+            "timeoutMs": { "$ref": "#/$defs/positiveMs" }
+          },
+          "required": ["kind", "topic", "pressed", "released", "until", "timeoutMs"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "$comment": { "$ref": "#/$defs/comment" },
+            "kind": { "const": "wait" },
+            "ms": { "type": "integer", "minimum": 0 }
+          },
+          "required": ["kind", "ms"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "$comment": { "$ref": "#/$defs/comment" },
+            "kind": { "const": "waitUntil" },
+            "until": { "$ref": "#/$defs/condition" },
+            "timeoutMs": { "$ref": "#/$defs/positiveMs" }
+          },
+          "required": ["kind", "until", "timeoutMs"],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

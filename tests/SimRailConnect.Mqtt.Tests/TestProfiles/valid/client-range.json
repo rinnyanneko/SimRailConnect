@@ -1,0 +1,39 @@
+{
+  "$schema": "../../../../src/SimRailConnect.Mqtt/Profiles/profile.schema.json",
+  "id": "test-client",
+  "designations": ["TESTC"],
+  "topicPrefixes": [],
+  "readings": {
+    "speed": { "topic": "physics_output_test/speed", "scale": 1 }
+  },
+  "handles": {
+    "traction": { "topic": "physics_input_test/traction", "runningValue": 0 },
+    "main": { "topic": "physics_input_test/main_brake", "runningValue": 0 }
+  },
+  "commands": {
+    "traction": [
+      {
+        "handle": "traction", "from": 0, "to": 1,
+        "mapping": { "kind": "range", "segments": [ { "inFrom": 0, "inTo": 1, "outFrom": 0, "outTo": 1 } ] }
+      }
+    ],
+    "brake": [
+      {
+        "handle": "main", "from": 0, "to": 1,
+        "mapping": { "kind": "range", "segments": [ { "inFrom": 0, "inTo": 1, "outFrom": 0, "outTo": 1 } ] }
+      }
+    ],
+    "emergency": { "handle": "main", "value": 8 },
+    "emergencyRecovery": [],
+    "direction": {
+      "forward": { "topic": "physics_input_test/dir_forward", "pressed": 1, "released": 0, "holdMs": 200 },
+      "neutral": { "topic": "physics_input_test/dir_neutral", "pressed": 1, "released": 0, "holdMs": 200 },
+      "reverse": { "topic": "physics_input_test/dir_reverse", "pressed": 1, "released": 0, "holdMs": 200 }
+    },
+    "doors": {
+      "openLeft": { "topic": "physics_input_test/door_left", "pressed": 1, "released": 0, "holdMs": 200 },
+      "openRight": null,
+      "close": { "topic": "physics_input_test/door_close", "pressed": 1, "released": 0, "holdMs": 200 }
+    }
+  }
+}

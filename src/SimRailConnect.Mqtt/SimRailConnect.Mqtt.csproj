@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>SimRailConnect.Mqtt</RootNamespace>
+    <AssemblyName>SimRailConnect.Mqtt</AssemblyName>
+    <PackageId>SimRailConnect.Mqtt</PackageId>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <Description>Unified train state and control over SimRail's official MQTT broker. Vehicle differences live in JSON profiles.</Description>
+    <Authors>rinnyanneko</Authors>
+    <Copyright>Copyright (c) 2026 rinnyanneko</Copyright>
+    <PackageTags>simrail;mqtt;train;simulator</PackageTags>
+    <PackageProjectUrl>https://github.com/rinnyanneko/SimRailConnect</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/rinnyanneko/SimRailConnect.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MQTTnet" Version="4.3.7.1207" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="\" />
+    <EmbeddedResource Include="Profiles/Data/*.json" LogicalName="SimRailConnect.Mqtt.Profiles.%(Filename)%(Extension)" />
+    <InternalsVisibleTo Include="SimRailConnect.Mqtt.Tests" />
+  </ItemGroup>
+</Project>
