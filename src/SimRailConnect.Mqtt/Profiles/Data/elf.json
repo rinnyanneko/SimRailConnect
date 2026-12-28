@@ -1,6 +1,6 @@
 {
   "$schema": "../profile.schema.json",
-  "$comment": "Elf: EN76 and EN96 (class elf_34we). Designation 'EN76-006' measured 2026-12-28 (single player, EN76-006, rec-20261228-103502), 'EN96-001' (rec-20261228-115311) the same day. One master controller for traction and brakes. At standstill the vehicle keeps about 2.3 bar in the cylinder until traction is applied.",
+  "$comment": "Elf: EN76 and EN96 (class elf_34we). Designation 'EN76-006' measured 2026-12-28 (single player, EN76-006, rec-20261228-103502), 'EN96-001' (rec-20261228-115311) the same day. One master controller for traction and brakes. At standstill the vehicle keeps about 2.3 bar in the cylinder until traction is applied. Emergency brake at 48 km/h and departure after it: 2026-12-28 (EN76-006, rec-20261228-172954). The electric brake does not lock traction: braking at 50 km/h, then traction while still rolling, power after 2.6 s, so no brakingWhile.",
   "id": "elf",
   "designations": ["EN76", "EN96"],
   "topicPrefixes": ["physics_input_elf_34we/", "physics_output_elf_34we/"],

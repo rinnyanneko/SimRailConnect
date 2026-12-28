@@ -1,6 +1,6 @@
 {
   "$schema": "../profile.schema.json",
-  "$comment": "EU07, EP07 (type 4E) and EP08 (type 102E): same topics and the same handle positions. Designation EU07-096 measured 2026-12-28 (single player, EU07-096, rec-20261228-115311), EP08-001 (same recording) the same day; EP07: vehicle name from the train list of the game, not measured.",
+  "$comment": "EU07, EP07 (type 4E) and EP08 (type 102E): same topics and the same handle positions. Designation EU07-096 measured 2026-12-28 (single player, EU07-096, rec-20261228-115311), EP08-001 (same recording) the same day. EP07-135 (rec-20261228-172954) the same day: driven through the library with braking, emergency brake at 38 km/h, recovery, partial and full service brake after it (1.74 and 4.07 bar) and departure.",
   "id": "eu07",
   "designations": ["EU07", "EP07", "EP08"],
   "topicPrefixes": ["physics_input_eu07/", "physics_output_eu07/"],

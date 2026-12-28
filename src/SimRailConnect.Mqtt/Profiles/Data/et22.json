@@ -1,6 +1,6 @@
 {
   "$schema": "../profile.schema.json",
-  "$comment": "ET22 (type 201E). Designation ET22-1163 measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311).",
+  "$comment": "ET22 (type 201E). Designation ET22-1163 measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311). Emergency brake at 35 km/h and departure after it: 2026-12-28 (rec-20261228-172954). Going from standstill straight to notch 14 drew 800 A and tripped the overload relay (overload_motors_lamp 1), no traction after that until the driver resets it; raising the notch step by step works.",
   "id": "et22",
   "designations": ["ET22"],
   "topicPrefixes": ["physics_input_et22/", "physics_output_et22/"],

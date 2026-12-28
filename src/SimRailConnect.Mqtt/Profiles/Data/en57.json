@@ -1,6 +1,6 @@
 {
   "$schema": "../profile.schema.json",
-  "$comment": "EN57 and EN71 (\"Kibel\"). Designation EN57-009 measured 2026-12-28 (single player, EN57-009, rec-20261228-115311), EN71-004 (same recording) the same day, which behaved the same. Its own topics velocity and odometer are declared but stayed at 0 while the train ran, so there is no odometer here. The electro-pneumatic (EP) brake has to be switched on, as it is in a ready-to-drive train.",
+  "$comment": "EN57 and EN71 (\"Kibel\"). Designation EN57-009 measured 2026-12-28 (single player, EN57-009, rec-20261228-115311), EN71-004 (same recording) the same day, which behaved the same, also with the emergency brake at 36 km/h, recovery and departure after it (rec-20261228-172954). Its own topics velocity and odometer are declared but stayed at 0 while the train ran, so there is no odometer here. The electro-pneumatic (EP) brake has to be switched on, as it is in a ready-to-drive train.",
   "id": "en57",
   "designations": ["EN57", "EN71"],
   "topicPrefixes": ["physics_input_en57/", "physics_output_en57/"],

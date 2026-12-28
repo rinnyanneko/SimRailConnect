@@ -1,6 +1,6 @@
 {
   "$schema": "../profile.schema.json",
-  "$comment": "ED250 Pendolino. Designation 'ED250-018' and topic prefixes measured 2026-12-28 (single player, ED250-018, simrail-mqtt-20261228-101033). The game declares no odometer topic for it. Driven through the library up to 24 km/h with service brake, emergency brake while moving and recovery (ED250-001, rec-20261228-133247). ETCS has to be started by the driver, otherwise its roll-away protection brakes.",
+  "$comment": "ED250 Pendolino. Designation 'ED250-018' and topic prefixes measured 2026-12-28 (single player, ED250-018, simrail-mqtt-20261228-101033). The game declares no odometer topic for it. Driven through the library up to 46 km/h with service brake, emergency brake at 40 km/h and recovery (ED250-001, rec-20261228-133247 and rec-20261228-172954). ETCS has to be started by the driver, otherwise its roll-away protection brakes.",
   "id": "ed250",
   "designations": ["ED250"],
   "topicPrefixes": ["physics_input_ed250/", "physics_output_ed250/"],
@@ -34,7 +34,7 @@
   },
   "commands": {
     "tractionInterlock": {
-      "$comment": "user, 2026-12-12: like the 36WEd, traction applied before the brakes are released locks traction until drive_handle is back at 0. So traction waits at 0 until the brake cylinder is empty. 0.1 bar and 500 ms are taken over from the 36WEd, their limits are not measured; the departure works with them, from standstill and while rolling (ED250-001, rec-20261228-133247).",
+      "$comment": "user, 2026-12-12: like the 36WEd, traction applied before the brakes are released locks traction until drive_handle is back at 0. So traction waits at 0 until the brake cylinder is empty. 0.1 bar and 500 ms are taken over from the 36WEd, their limits are not measured; the departure works with them, from standstill and while rolling (ED250-001, rec-20261228-133247), also right after braking at 45 km/h (rec-20261228-172954): no brakingWhile needed.",
       "feedback": "physics_output_ed250/brake_cylinder1_pressure",
       "releasedAtOrBelow": 0.1,
       "releaseValue": 0,
