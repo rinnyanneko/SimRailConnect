@@ -190,6 +190,19 @@ public class BundledProfileTests
         Assert.Equal(30000, wait.TimeoutMs);
     }
 
+    // Measured 2026-12-28 (36wed-001): each press lights its own lamp and puts the other two out.
+    [Fact]
+    public void BundledImpuls_HasDirectionButtonsAndLamps()
+    {
+        const string button = "physics_input_impuls/direction_rq";
+        var p = Effective("36wed");
+        Assert.Equal(new DirectionMap(new PressDef(button, 1, 0, 500), new PressDef(button, 2, 0, 500), new PressDef(button, -1, 0, 500)), p.Commands.Direction);
+        Assert.Equal("physics_output_impuls/direction_forward", p.Readings[ReadingKeys.DirectionForward].Topic);
+        Assert.Equal("physics_output_impuls/direction_neutral", p.Readings[ReadingKeys.DirectionNeutral].Topic);
+        Assert.Equal("physics_output_impuls/direction_backward", p.Readings[ReadingKeys.DirectionReverse].Topic);
+        Assert.Null(p.Commands.Doors); // the lamps react, but whether the doors open was not seen
+    }
+
     // Designation as the game pushes it (measured) or as the server train list names the vehicle.
     [Theory]
     [InlineData("163", "163")]

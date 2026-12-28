@@ -24,7 +24,10 @@
     "parkingBrakeActive": {
       "$comment": "catalog of simrail-mqtt-20261212-190202 (output, float 0/1); user-confirmed 2026-12-12: traction applied with the parking brake on locks traction until drive_handle returns to 0.",
       "topic": "physics_output_impuls/spring_brake_active"
-    }
+    },
+    "directionForward": { "$comment": "lamp, 0/1, measured 2026-12-28 (single player, 36wed-001, rec-20261228-133247).", "topic": "physics_output_impuls/direction_forward" },
+    "directionNeutral": { "$comment": "lamp, 0/1, measured 2026-12-28 (single player, 36wed-001, rec-20261228-133247).", "topic": "physics_output_impuls/direction_neutral" },
+    "directionReverse": { "$comment": "lamp, 0/1, measured 2026-12-28 (single player, 36wed-001, rec-20261228-133247).", "topic": "physics_output_impuls/direction_backward" }
   },
   "handles": {
     "drive_handle": {
@@ -67,7 +70,7 @@
       }
     ],
     "emergency": {
-      "$comment": "master controller pulled fully back, user-confirmed 2026-12-12 (185844 / 190202).",
+      "$comment": "master controller pulled fully back, user-confirmed 2026-12-12 (185844 / 190202). Not emergency_brake_bt: it brakes as well, but also opens the main breaker (measured 2026-12-28, rec-20261228-133247). physics_input_general/emergency_brake_button and emergency_brake_button_flag have no effect here (same recording).",
       "handle": "drive_handle", "value": -1.001
     },
     "emergencyRecovery": [
@@ -89,6 +92,12 @@
         "until": { "$comment": "pipe pressure, bar (190202).", "topic": "physics_output_impuls/pipe_pressure", "op": "gte", "value": 4.7 },
         "timeoutMs": 30000
       }
-    ]
+    ],
+    "direction": {
+      "$comment": "direction buttons, measured 2026-12-28 (single player, 36wed-001, rec-20261228-133247), at standstill: 1 forward, 2 neutral, -1 reverse, then 0; the lamp follows at once. Without power (after the red button emergency_brake_bt, which opens the main breaker) the vehicle only accepts neutral. Doors are left out: door_left / door_right held for about 4 s light door_*_allowed for 15 s and door_close puts it out, but whether the doors opened was not seen.",
+      "forward": { "$comment": "measured 2026-12-28 (single player, 36wed-001, rec-20261228-133247).", "topic": "physics_input_impuls/direction_rq", "pressed": 1, "released": 0, "holdMs": 500 },
+      "neutral": { "$comment": "measured 2026-12-28 (single player, 36wed-001, rec-20261228-133247).", "topic": "physics_input_impuls/direction_rq", "pressed": 2, "released": 0, "holdMs": 500 },
+      "reverse": { "$comment": "measured 2026-12-28 (single player, 36wed-001, rec-20261228-133247).", "topic": "physics_input_impuls/direction_rq", "pressed": -1, "released": 0, "holdMs": 500 }
+    }
   }
 }

@@ -17,7 +17,7 @@ namespace SimRailConnect.Mqtt.Sample;
 internal static class Program
 {
     private const string Help =
-        "commands: engage | release | t <0-1> (traction) | b <0-1> (brake) | s <km/h> (speed target) | c (coast) | eb | eboff | q";
+        "commands: engage | release | t <0-1> (traction) | b <0-1> (brake) | s <km/h> (speed target) | c (coast) | d <f|n|r> (direction) | eb | eboff | q";
 
     private static async Task<int> Main()
     {
@@ -129,6 +129,14 @@ internal static class Program
                 break;
             case "c" when parts.Length == 1:
                 result = await controls.CoastAsync();
+                break;
+            case "d" when parts.Length == 2 && parts[1] is "f" or "n" or "r":
+                result = await controls.SetDirectionAsync(parts[1] switch
+                {
+                    "f" => TrainDirection.Forward,
+                    "n" => TrainDirection.Neutral,
+                    _ => TrainDirection.Reverse,
+                });
                 break;
             case "eb" when parts.Length == 1:
                 result = await controls.EmergencyBrakeAsync(true);
