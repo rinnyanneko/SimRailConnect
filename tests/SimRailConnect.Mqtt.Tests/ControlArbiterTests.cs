@@ -1835,6 +1835,21 @@ public class ControlArbiterTests
         Assert.Equal(3f, ValueOf(a.Compute(), handle));
     }
 
+    [Fact]
+    public void BundledTy2_HasNoServiceBrake_ButTractionAndEmergency()
+    {
+        var a = CreateBundled("Ty2-70");
+        a.Engage();
+        Assert.Equal(ControlResult.Unsupported, a.SetBrake(0.3));
+        Assert.Equal(ControlResult.Ok, a.SetTraction(0.3));
+        var writes = a.Compute();
+        Assert.Equal(0.3f, ValueOf(writes, "physics_input_general/drive_handle"));
+        Assert.DoesNotContain(writes, w => w.Topic == "physics_input_general/main_brake");
+        var (result, emergency) = a.EmergencyOn();
+        Assert.Equal(ControlResult.Ok, result);
+        Assert.Equal(5f, ValueOf(emergency, "physics_input_general/main_brake"));
+    }
+
     private const string ElfHandle = "physics_input_general/drive_handle";
     private const string ElfPower = "physics_output_elf_34we/motor1_actual_power_pct";
     private const string ElfCylinder = "physics_output_elf_34we/brake_cylinder1_pressure";

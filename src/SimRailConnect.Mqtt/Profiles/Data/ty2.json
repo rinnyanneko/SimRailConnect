@@ -1,0 +1,48 @@
+{
+  "$schema": "../profile.schema.json",
+  "$comment": "Ty2 steam locomotive. designation 'Ty2-70' and the topic prefix measured 2026-12-28 (single player, Zmigrod test loop, light engine, rec-20261228-115311). It has no physics_output_ty2/* topics: no brake pipe, brake cylinder, boiler or steam chest pressure is published, so the speed comes from the general profile and there is no brakeCylinder / brakePipe reading. SetBrake is Unsupported on purpose: the valve can only empty the pipe (4) or hold it (2, 3), and without a pressure it cannot be regulated. Timing it does not work either: 1 or 2 s in 4 gave no braking at all, 3 s about 4 km/h per second and 4 s about 5 on the light engine, and a train with more brake pipe needs other times. Use the emergency brake, or write physics_input_general/main_brake yourself. The driver (or the caller) sets the reverser: physics_input_general/secondary_handle 1 is 80 % cut-off forward, 0.5 is 40 %, 0 is mid gear (in-game HUD).",
+  "id": "ty2",
+  "designations": ["Ty2"],
+  "topicPrefixes": ["physics_input_ty2/"],
+  "handles": {
+    "drive_handle": {
+      "$comment": "steam regulator, 0 closed; 0.3 showed as 30 % on the in-game HUD (2026-12-28). Steam left in the steam chest keeps pulling for a while after it closes: opening the reverser with the regulator at 0 and 15.5 bar in the chest took the light engine to 9 km/h.",
+      "topic": "physics_input_general/drive_handle", "runningValue": 0
+    },
+    "main_brake": {
+      "$comment": "driver's brake valve, read from the in-game HUD 2026-12-28: 0 fills with high pressure (pipe 7.89 bar), 1 running (5.0), 2 and 3 hold the pipe pressure, 4 empties the pipe for as long as it stays there, 5, 6 and 8 emergency (0.0).",
+      "topic": "physics_input_general/main_brake", "runningValue": 1
+    }
+  },
+  "commands": {
+    "traction": [
+      {
+        "$comment": "regulator, measured through the library 2026-12-28 (light engine): 0.3 reached 21 km/h from standstill in 16 s, 0.6 24 km/h in 10 s.",
+        "handle": "drive_handle", "from": 0, "to": 1,
+        "mapping": {
+          "kind": "range",
+          "segments": [
+            { "$comment": "0 -> 0 (closed) ... 1 -> 1 (fully open).", "inFrom": 0, "inTo": 1, "outFrom": 0, "outTo": 1 }
+          ]
+        }
+      }
+    ],
+    "brake": [],
+    "emergency": {
+      "$comment": "main_brake 5: the pipe was empty within about 6 s (HUD, 2026-12-28); the light engine stopped from 21 km/h in about 7 s with the regulator closed by the library.",
+      "handle": "main_brake", "value": 5
+    },
+    "emergencyRecovery": [
+      {
+        "kind": "set",
+        "$comment": "running position; the valve does not lock (2026-12-28).",
+        "handle": "main_brake", "value": 1
+      },
+      {
+        "kind": "wait",
+        "$comment": "the pipe of the light engine was back at 4.99 bar within 6 s (HUD, 2026-12-28). No pressure is published, so this is a fixed time; a long train needs longer.",
+        "ms": 10000
+      }
+    ]
+  }
+}

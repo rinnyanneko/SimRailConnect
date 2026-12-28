@@ -1,8 +1,8 @@
 {
   "$schema": "../profile.schema.json",
-  "$comment": "Impuls 36WEd (the only Impuls in game; 'Impuls 2' in older notes means this vehicle, user-confirmed 2026-12-12). designation '36wed' measured 2026-12-12 (simrail-mqtt-20261212-104115); topic prefixes from its catalog; the prefix match is relied on while the designation has not been pushed yet (mid-session connect, vehicle-change-1-impuls). Only physics_input_impuls/* inputs work: physics_input_general/main_brake had no effect (simrail-mqtt-write-20261212-190343 / -190356).",
+  "$comment": "Impuls 36WEd and EN98A ('Impuls 2' in older notes means the 36WEd, user-confirmed 2026-12-12). designation '36wed' measured 2026-12-12 (simrail-mqtt-20261212-104115), 'EN98A-006' 2026-12-28 (single player, rec-20261228-115311), where departure, electric brake, emergency and recovery worked the same; '37WEa' is the name of the third variant in the game's train type list, its designation has not been seen; topic prefixes from its catalog; the prefix match is relied on while the designation has not been pushed yet (mid-session connect, vehicle-change-1-impuls). Only physics_input_impuls/* inputs work: physics_input_general/main_brake had no effect (simrail-mqtt-write-20261212-190343 / -190356).",
   "id": "impuls",
-  "designations": ["36wed"],
+  "designations": ["36wed", "37WEa", "EN98A"],
   "topicPrefixes": ["physics_input_impuls/", "physics_output_impuls/"],
   "readings": {
     "speed": {

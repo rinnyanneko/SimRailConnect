@@ -195,6 +195,9 @@ public class BundledProfileTests
     [InlineData("163", "163")]
     [InlineData("163_040-9", "163")]
     [InlineData("36wed", "impuls")]
+    [InlineData("36wed-001", "impuls")]
+    [InlineData("EN98A-006", "impuls")]
+    [InlineData("37WEa-001", "impuls")]
     [InlineData("ED250-018", "ed250")]
     [InlineData("EU07-092", "eu07")]
     [InlineData("EP07-174", "eu07")]
@@ -205,6 +208,10 @@ public class BundledProfileTests
     [InlineData("E6ACTa-016", "e6act")]
     [InlineData("E6ACTadb-027", "e6act")]
     [InlineData("ET25-002", "e6act")]
+    [InlineData("E186-134", "traxx")]
+    [InlineData("EU43-002", "traxx")]
+    [InlineData("BR285-121", "traxx")]
+    [InlineData("Ty2-70", "ty2")]
     [InlineData("EN76-006", "elf")]
     [InlineData("EN96-001", "elf")]
     public void Bundled_DesignationResolves(string designation, string id) => Assert.Equal(id, Effective(designation).Id);
@@ -242,9 +249,12 @@ public class BundledProfileTests
     {
         foreach (var v in ProfileLoader.LoadVehicles(null))
         {
-            Assert.True(v.Readings.ContainsKey(ReadingKeys.Speed), $"{v.Id}: no speed");
+            Assert.True(Effective(v.Designations[0]).Readings.ContainsKey(ReadingKeys.Speed), $"{v.Id}: no speed");
             Assert.True(v.Commands.Traction.Count > 0 || v.Commands.SpeedRegulator is not null, $"{v.Id}: no traction");
-            Assert.True(v.Commands.Brake.Count > 0, $"{v.Id}: no brake");
+            // The game publishes no pressure for the Ty2 and its valve only has "empty the pipe" and "hold", so a
+            // proportional brake cannot be regulated: the profile says so instead of guessing.
+            if (v.Id == "ty2") Assert.Empty(v.Commands.Brake);
+            else Assert.True(v.Commands.Brake.Count > 0, $"{v.Id}: no brake");
             Assert.True(v.Commands.Emergency is not null, $"{v.Id}: no emergency brake");
             Assert.True(v.Commands.EmergencyRecovery.Count > 0, $"{v.Id}: no emergency recovery");
         }
