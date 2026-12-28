@@ -25,6 +25,7 @@ import argparse
 import base64
 import csv
 import json
+import math
 import os
 import socket
 import struct
@@ -74,7 +75,7 @@ def clean(v: Any) -> Any:
         return "none"
     if isinstance(v, (int, float)):
         f = float(v)
-        if f != f or abs(f) >= 1e30 or f == 32767.0:
+        if math.isnan(f) or abs(f) >= 1e30 or abs(f - 32767) < 0.5:
             return "none"
         return f
     return v

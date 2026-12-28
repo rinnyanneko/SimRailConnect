@@ -179,7 +179,7 @@ internal sealed class ControlArbiter
             if (traction > 0 && ParkingBrakeAppliedLocked()) return ControlResult.ParkingBrakeApplied;
             // Only a changed demand restarts the stall timers: a caller re-sending the same demand every frame must
             // not keep a stalled release going forever.
-            if (tractionDemand != traction) releaseTracks.Clear();
+            if (!Exact.Same(tractionDemand, traction)) releaseTracks.Clear();
             tractionDemand = traction;
             return ControlResult.Ok;
         }
@@ -196,7 +196,7 @@ internal sealed class ControlArbiter
             if (emergency != EmergencyBrakeState.Off) return ControlResult.EmergencyActive;
             var brake = Math.Clamp(level, 0, 1);
             // Only a changed demand restarts the stall timers (see SetTraction).
-            if (brakeDemand != brake) releaseTracks.Clear();
+            if (!Exact.Same(brakeDemand, brake)) releaseTracks.Clear();
             brakeDemand = brake;
             autoRelease = false; // the explicit demand takes over from an auto-release
             return ControlResult.Ok;
@@ -357,7 +357,7 @@ internal sealed class ControlArbiter
     private bool EbNeedsReleaseLocked(EmergencyDef eb)
     {
         if (!HasRecovery) return true;
-        return read(profile.Handles[eb.Handle].Topic) is not { } v || v == eb.Value;
+        return read(profile.Handles[eb.Handle].Topic) is not { } v || Exact.Same(v, eb.Value);
     }
 
     /// <summary>
@@ -636,7 +636,7 @@ internal sealed class ControlArbiter
         if (brake.Mapping is not SteppedMapping { Released: null } s) return null;
         var v = SteppedValueLocked(s, 0, out var stalled);
         // Inside the deadband the regulation would hold; here the rest has to come off too.
-        var applied = v == s.Decrease || (v is not null && SteppedController.Feedback(s, read) > FloatSlack);
+        var applied = Exact.Same(v, s.Decrease) || (v is not null && SteppedController.Feedback(s, read) > FloatSlack);
         float? release = applied && !stalled ? s.Decrease : null;
         TrackReleasingLocked(handle, s, release);
         return release;
@@ -676,7 +676,7 @@ internal sealed class ControlArbiter
         }
         var target = Math.Clamp(level, 0, 1) * s.FeedbackMax;
         releaseTracks.TryGetValue(s, out var track);
-        if (track is not null && track.Target != target)
+        if (track is not null && !Exact.Same(track.Target, target))
         {
             releaseTracks.Remove(s);
             track = null;
@@ -686,7 +686,7 @@ internal sealed class ControlArbiter
             stalled = true;
             return null;
         }
-        if (next != s.Decrease || fb is not { } f)
+        if (!Exact.Same(next, s.Decrease) || fb is not { } f)
         {
             releaseTracks.Remove(s);
             return next;
@@ -719,9 +719,9 @@ internal sealed class ControlArbiter
     /// </summary>
     private void TrackReleasingLocked(string handle, SteppedMapping s, float? value)
     {
-        var releasing = s.Released is not null && value == s.Released
+        var releasing = s.Released is not null && Exact.Same(value, s.Released)
             ? !(SteppedController.Feedback(s, read) <= s.Deadband + FloatSlack)
-            : value == s.Decrease;
+            : Exact.Same(value, s.Decrease);
         if (releasing) releasingBrakes.Add(handle);
         else releasingBrakes.Remove(handle);
     }

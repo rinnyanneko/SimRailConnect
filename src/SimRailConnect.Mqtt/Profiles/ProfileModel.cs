@@ -147,7 +147,7 @@ public sealed record Condition(string Topic, ConditionOp Op, float Value)
     /// <summary>Whether the topic's latest value meets the condition. Unknown (null) or NaN never does.</summary>
     internal bool IsMet(float? latest) => latest is { } v && Op switch
     {
-        ConditionOp.Eq => v == Value,
+        ConditionOp.Eq => Exact.Same(v, Value),
         ConditionOp.Gte => v >= Value,
         ConditionOp.Lte => v <= Value,
         _ => false,

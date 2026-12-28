@@ -32,7 +32,7 @@ public static class SignalDecoder
     private static (double? Kmh, bool IsStop, bool IsUnlimited) DecodeSpeed(RawReading? r)
     {
         if (r?.Value.Number is not float v) return (null, false, false);
-        if (v == UnlimitedSpeed) return (null, false, true);
+        if (Exact.Same(v, UnlimitedSpeed)) return (null, false, true);
         return (v, v == 0f, false);
     }
 }

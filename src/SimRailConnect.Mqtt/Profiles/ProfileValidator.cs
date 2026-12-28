@@ -115,7 +115,7 @@ public static class ProfileValidator
                 if (!float.IsFinite(values[i]) || values[i] < 0) Fail($"{sp}.values[{i}]", "must be a finite number >= 0");
                 if (i > 0 && !(values[i] > values[i - 1])) Fail($"{sp}.values", "values must be strictly ascending");
             }
-            if (values[0] != r.Setpoint.ReleaseValue)
+            if (!Exact.Same(values[0], r.Setpoint.ReleaseValue))
                 Fail($"{sp}.values", "the first value must equal releaseValue (rounding down must never go up)");
             RequirePositive(r.Setpoint.PressMs, $"{sp}.pressMs");
             if (r.Setpoint.RepressIntervalMs <= r.Setpoint.PressMs)

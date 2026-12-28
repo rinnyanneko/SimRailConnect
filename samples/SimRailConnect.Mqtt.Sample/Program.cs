@@ -80,7 +80,7 @@ internal static class Program
             while (true)
             {
                 // A console read blocks and ignores cancellation, so read on the thread pool and race it against Ctrl+C.
-                var read = Task.Run(Console.In.ReadLine);
+                var read = Task.Run(Console.In.ReadLine, quit.Token);
                 await Task.WhenAny(read, cancelled);
                 quit.Token.ThrowIfCancellationRequested();
                 var line = await read;

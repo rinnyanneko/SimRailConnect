@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import socket
 import struct
 import sys
@@ -248,7 +249,7 @@ class TopicStats:
         self.last_hex = raw[:64].hex()
         self.retained = self.retained or retain
         n = _num(value)
-        if n is not None and n == n:  # skip NaN
+        if n is not None and not math.isnan(n):
             self.min = n if self.min is None else min(self.min, n)
             self.max = n if self.max is None else max(self.max, n)
         key = round(value, 4) if isinstance(value, float) else value

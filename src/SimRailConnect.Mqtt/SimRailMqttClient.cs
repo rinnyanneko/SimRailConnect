@@ -573,7 +573,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
     {
         try
         {
-            await sendLock.WaitAsync().ConfigureAwait(false);
+            await sendLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
             {
                 // Skip if the EB was released (or the link/vehicle changed) before we got the lock.
@@ -787,7 +787,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
     private async Task TickAsync()
     {
         bool armed;
-        await sendLock.WaitAsync().ConfigureAwait(false);
+        await sendLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
             ControlArbiter? a;
@@ -805,7 +805,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
                 // dedupe below never swallows a re-press.
                 foreach (var w in a.Compute(speedKmh))
                 {
-                    if (store.Get(w.Topic) is { Source: RawSource.Written } last && last.Value.Number == w.Value) continue;
+                    if (store.Get(w.Topic) is { Source: RawSource.Written } last && Exact.Same(last.Value.Number, w.Value)) continue;
                     await PublishControlAsync(w.Topic, w.Value, e).ConfigureAwait(false);
                 }
             }
@@ -887,7 +887,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
     {
         if (!TryContext(out _, out _, out _)) return ControlResult.NotConnected;
         ControlResult result;
-        await sendLock.WaitAsync().ConfigureAwait(false);
+        await sendLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
             if (!TryContext(out var a, out _, out var e)) return ControlResult.NotConnected;
@@ -933,7 +933,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
         // Stop an in-flight recovery before taking the lock, so none of its later writes can follow the EB writes.
         CancelRecovery();
         ControlResult result;
-        await sendLock.WaitAsync().ConfigureAwait(false);
+        await sendLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
             if (!TryContext(out var a, out _, out var e)) return ControlResult.NotConnected;
@@ -973,7 +973,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
         VehicleProfile p;
         int e;
         CancellationTokenSource? cts = null;
-        await sendLock.WaitAsync().ConfigureAwait(false);
+        await sendLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
             if (!TryContext(out a, out p, out e)) return ControlResult.NotConnected;
@@ -1021,7 +1021,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
             var runner = new EmergencyRecoveryRunner(time, store.GetNumber, new RecoveryWriter(this, a, p, e), p.Handles);
             var ok = await runner.RunAsync(p.Commands.EmergencyRecovery, cts.Token).ConfigureAwait(false);
 
-            await sendLock.WaitAsync().ConfigureAwait(false);
+            await sendLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
             {
                 bool current;
@@ -1135,7 +1135,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
     /// <summary>Writes Pressed, waits HoldMs, writes Released (the game does not reset buttons written over MQTT).</summary>
     private async Task<ControlResult> PressAsync(PressDef press, int e)
     {
-        await sendLock.WaitAsync().ConfigureAwait(false);
+        await sendLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
             if (!await PublishAllAsync([new PendingWrite(press.Topic, press.Pressed)], e).ConfigureAwait(false))
@@ -1148,11 +1148,11 @@ public sealed class SimRailMqttClient : IAsyncDisposable
 
         try
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(0, press.HoldMs)), time).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(0, press.HoldMs)), time, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
-            await sendLock.WaitAsync().ConfigureAwait(false);
+            await sendLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
             {
                 await PublishAllAsync([new PendingWrite(press.Topic, press.Released)], e).ConfigureAwait(false);

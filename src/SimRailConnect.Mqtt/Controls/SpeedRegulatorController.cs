@@ -59,7 +59,7 @@ internal sealed class SpeedRegulatorController(SpeedRegulatorDef def)
     }
 
     /// <summary>True when <paramref name="kmh"/> rounds down to the stop (release) value.</summary>
-    public bool IsStopTarget(double kmh) => RoundDown(kmh) == def.Setpoint.Values[0];
+    public bool IsStopTarget(double kmh) => Exact.Same(RoundDown(kmh), def.Setpoint.Values[0]);
 
     /// <summary>Requests coasting; the target is unchanged.</summary>
     public void Coast() => _coasting = true;
@@ -135,7 +135,7 @@ internal sealed class SpeedRegulatorController(SpeedRegulatorDef def)
         {
             var value = (float)target;
             if (!IsStopTarget(target)
-                && (_lastPressedValue != value
+                && (!Exact.Same(_lastPressedValue, value)
                     || now - _pressStart >= TimeSpan.FromMilliseconds(sp.RepressIntervalMs)))
             {
                 writes.Add(new PendingWrite(sp.Topic, value));
@@ -155,17 +155,17 @@ internal sealed class SpeedRegulatorController(SpeedRegulatorDef def)
     private void TrackStart(DateTimeOffset now, float lever)
     {
         var mode = def.Mode;
-        if (lever == mode.Start)
+        if (Exact.Same(lever, mode.Start))
         {
             _startSince ??= now;
             return;
         }
 
-        if (lever == mode.Run)
+        if (Exact.Same(lever, mode.Run))
         {
             _started = true;
         }
-        else if (lever == mode.Stop)
+        else if (Exact.Same(lever, mode.Stop))
         {
             _started = false;
         }
@@ -174,7 +174,7 @@ internal sealed class SpeedRegulatorController(SpeedRegulatorDef def)
     }
 
     /// <summary>A target equal to the release value means "stop": lever at stop and no key press.</summary>
-    private bool IsStopTarget(double? target) => target is { } t && (float)t == def.Setpoint.ReleaseValue;
+    private bool IsStopTarget(double? target) => target is { } t && Exact.Same((float)t, def.Setpoint.ReleaseValue);
 
     /// <summary>Releases a pressed key, writes the stop mode and clears the target (see <see cref="Clear"/>). Writes no enable.</summary>
     public IReadOnlyList<PendingWrite> Stop()
