@@ -1,0 +1,28 @@
+{
+  "$schema": "../../../src/SimRailConnect.Mqtt/Profiles/profile.schema.json",
+  "id": "test-single-lever",
+  "designations": ["TESTSL"],
+  "topicPrefixes": [],
+  "readings": {},
+  "handles": {
+    "drive_handle": { "topic": "physics_input_test/drive_handle", "runningValue": 0.5 }
+  },
+  "commands": {
+    "traction": [
+      {
+        "handle": "drive_handle", "from": 0, "to": 1,
+        "mapping": { "kind": "range", "segments": [ { "inFrom": 0, "inTo": 1, "outFrom": 0.5, "outTo": 1 } ] }
+      }
+    ],
+    "brake": [
+      {
+        "handle": "drive_handle", "from": 0, "to": 1,
+        "mapping": { "kind": "range", "segments": [ { "inFrom": 0, "inTo": 1, "outFrom": 0.5, "outTo": 0.1 } ] }
+      }
+    ],
+    "emergency": { "handle": "drive_handle", "value": 0 },
+    "emergencyRecovery": [],
+    "direction": null,
+    "doors": null
+  }
+}

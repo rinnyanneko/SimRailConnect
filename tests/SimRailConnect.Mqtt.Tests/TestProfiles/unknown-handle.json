@@ -1,0 +1,19 @@
+{
+  "id": "test-unknown-handle",
+  "designations": ["TEST2"],
+  "topicPrefixes": [],
+  "readings": {},
+  "handles": {
+    "main_brake": { "topic": "physics_input_test/main_brake", "runningValue": 1 }
+  },
+  "commands": {
+    "traction": [],
+    "brake": [
+      {
+        "handle": "missing_brake", "from": 0, "to": 1,
+        "mapping": { "kind": "positions", "positions": [ { "value": 2, "level": 0.5 } ], "rounding": "atLeast" }
+      }
+    ],
+    "emergencyRecovery": []
+  }
+}

@@ -1,0 +1,173 @@
+{
+  "$schema": "../profile.schema.json",
+  "$comment": "ET22 (type 201E). Designation ET22-1163 measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311). Emergency brake at 35 km/h and departure after it: 2026-12-28 (rec-20261228-172954). Going from standstill straight to notch 14 drew 800 A and tripped the overload relay (overload_motors_lamp 1), no traction after that until the driver resets it; raising the notch step by step works.",
+  "id": "et22",
+  "designations": ["ET22"],
+  "topicPrefixes": ["physics_input_et22/", "physics_output_et22/"],
+  "readings": {
+    "odometer": {
+      "$comment": "metres, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311).",
+      "topic": "physics_output_et22/odometer",
+      "scale": 1
+    },
+    "brakeCylinder": {
+      "$comment": "bar, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311): 0 released, 4.14 at full service and in emergency.",
+      "topic": "physics_output_et22/brake_cylinder1_pressure",
+      "scale": 1
+    },
+    "brakePipe": {
+      "$comment": "bar, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311): 5.0 released (up to 6.8 for about 20 s while it is being filled), 3.45 at full service, 0 in emergency.",
+      "topic": "physics_output_et22/pipe_pressure",
+      "scale": 1
+    }
+  },
+  "handles": {
+    "main_controller": {
+      "$comment": "main controller, 0 to 48 in whole notches; 0, 1, 5 and 13 measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311), the rest: wiki MQTT/Trains/201E (read 2026-12-28), not measured. Running = 0.",
+      "topic": "physics_input_et22/main_controller",
+      "runningValue": 0
+    },
+    "main_brake": {
+      "$comment": "train brake valve: 2 running, 3 initial to 6 full service, 8 emergency, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311). 4.5 is an ordinary position here, unlike on the EU07. Running = 2.",
+      "topic": "physics_input_et22/main_brake",
+      "runningValue": 2
+    }
+  },
+  "commands": {
+    "traction": [
+      {
+        "$comment": "main controller. The level is only the share of the 48 notches: the library neither notches up slowly nor avoids the resistor notches, the caller has to.",
+        "handle": "main_controller",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "positions",
+          "$comment": "notch n = level n/48: wiki MQTT/Trains/201E (read 2026-12-28), not measured. Notch 1 has a level just above 0, so that any demand closes the line contactors.",
+          "rounding": "nearest",
+          "positions": [
+            { "value": 0, "level": 0.0 },
+            { "value": 1, "level": 0.001 },
+            { "value": 2, "level": 0.041667 },
+            { "value": 3, "level": 0.0625 },
+            { "value": 4, "level": 0.083333 },
+            { "value": 5, "level": 0.104167 },
+            { "value": 6, "level": 0.125 },
+            { "value": 7, "level": 0.145833 },
+            { "value": 8, "level": 0.166667 },
+            { "value": 9, "level": 0.1875 },
+            { "value": 10, "level": 0.208333 },
+            { "value": 11, "level": 0.229167 },
+            { "value": 12, "level": 0.25 },
+            { "value": 13, "level": 0.270833 },
+            { "value": 14, "level": 0.291667 },
+            { "value": 15, "level": 0.3125 },
+            { "value": 16, "level": 0.333333 },
+            { "value": 17, "level": 0.354167 },
+            { "value": 18, "level": 0.375 },
+            { "value": 19, "level": 0.395833 },
+            { "value": 20, "level": 0.416667 },
+            { "value": 21, "level": 0.4375 },
+            { "value": 22, "level": 0.458333 },
+            { "value": 23, "level": 0.479167 },
+            { "value": 24, "level": 0.5 },
+            { "value": 25, "level": 0.520833 },
+            { "value": 26, "level": 0.541667 },
+            { "value": 27, "level": 0.5625 },
+            { "value": 28, "level": 0.583333 },
+            { "value": 29, "level": 0.604167 },
+            { "value": 30, "level": 0.625 },
+            { "value": 31, "level": 0.645833 },
+            { "value": 32, "level": 0.666667 },
+            { "value": 33, "level": 0.6875 },
+            { "value": 34, "level": 0.708333 },
+            { "value": 35, "level": 0.729167 },
+            { "value": 36, "level": 0.75 },
+            { "value": 37, "level": 0.770833 },
+            { "value": 38, "level": 0.791667 },
+            { "value": 39, "level": 0.8125 },
+            { "value": 40, "level": 0.833333 },
+            { "value": 41, "level": 0.854167 },
+            { "value": 42, "level": 0.875 },
+            { "value": 43, "level": 0.895833 },
+            { "value": 44, "level": 0.916667 },
+            { "value": 45, "level": 0.9375 },
+            { "value": 46, "level": 0.958333 },
+            { "value": 47, "level": 0.979167 },
+            { "value": 48, "level": 1.0 }
+          ]
+        }
+      }
+    ],
+    "brake": [
+      {
+        "$comment": "service brake on the train brake valve.",
+        "handle": "main_brake",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "range",
+          "$comment": "the valve holds the pipe at 4.64 bar in 3, 4.25 in 4, 3.85 in 5 and 3.45 in 6 (measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311)); the level is the pipe reduction as a share of the one in 6.",
+          "segments": [
+            {
+              "$comment": "0 -> running.",
+              "inFrom": 0,
+              "inTo": 0,
+              "outFrom": 2,
+              "outTo": 2
+            },
+            {
+              "$comment": "initial (3, already 23 % of the reduction) to full service (6).",
+              "inFrom": 0.23,
+              "inTo": 1,
+              "outFrom": 3,
+              "outTo": 6
+            }
+          ]
+        }
+      }
+    ],
+    "tractionInterlock": {
+      "$comment": "the line contactors close only in notch 1: written straight from 0 to 5 the handle gives no power until it has been at 0 again; 0.6 s in notch 1 was enough, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311). The contactors open with about 2.3 bar in the cylinder and can close again below about 0.9, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311).",
+      "feedback": "physics_output_et22/brake_cylinder1_pressure",
+      "releasedAtOrBelow": 0.5,
+      "releaseValue": 0,
+      "unlockValue": 1,
+      "unlockMs": 1000
+    },
+    "emergency": {
+      "$comment": "emergency position 8, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311): the pipe is empty after 1 s and stays locked.",
+      "handle": "main_brake",
+      "value": 8
+    },
+    "emergencyRecovery": [
+      {
+        "kind": "set",
+        "$comment": "back to running (2). The pipe stays at 1.5 bar until the brake release button is held, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311).",
+        "handle": "main_brake",
+        "value": 2
+      },
+      {
+        "kind": "holdUntil",
+        "$comment": "brake release button; released with -1 like on the EU07. The pipe takes about 5 s, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311), light engine. 180 s timeout for a long train.",
+        "topic": "physics_input_et22/brake_release_button_rq",
+        "pressed": 1,
+        "released": -1,
+        "until": {
+          "$comment": "pipe pressure, bar.",
+          "topic": "physics_output_et22/pipe_pressure",
+          "op": "gte",
+          "value": 4.9
+        },
+        "timeoutMs": 180000
+      },
+      {
+        "kind": "press",
+        "$comment": "the button also empties the control reservoir of the locomotive brake, which refills only while the button is held: released after 8 s the train brake gave no cylinder pressure afterwards, with 25 s here 3.5 bar at full service, with 40 s the normal 4.1, measured 2026-12-28 (single player, ET22-1163, rec-20261228-115311).",
+        "topic": "physics_input_et22/brake_release_button_rq",
+        "pressed": 1,
+        "released": -1,
+        "holdMs": 40000
+      }
+    ]
+  }
+}

@@ -1,0 +1,120 @@
+{
+  "$schema": "../profile.schema.json",
+  "$comment": "Elf: EN76 and EN96 (class elf_34we). Designation 'EN76-006' measured 2026-12-28 (single player, EN76-006, rec-20261228-103502), 'EN96-001' (rec-20261228-115311) the same day. One master controller for traction and brakes. At standstill the vehicle keeps about 2.3 bar in the cylinder until traction is applied. Emergency brake at 48 km/h and departure after it: 2026-12-28 (EN76-006, rec-20261228-172954). The electric brake does not lock traction: braking at 50 km/h, then traction while still rolling, power after 2.6 s, so no brakingWhile.",
+  "id": "elf",
+  "designations": ["EN76", "EN96"],
+  "topicPrefixes": ["physics_input_elf_34we/", "physics_output_elf_34we/"],
+  "readings": {
+    "odometer": {
+      "$comment": "metres as in the EN76 recording of 2026-12-12 (same field name).",
+      "topic": "physics_output_elf_34we/odometer",
+      "scale": 1
+    },
+    "brakeCylinder": {
+      "$comment": "bar, measured 2026-12-28 (single player, EN76-006, rec-20261228-103502): 0 released, 2.3 standstill holding brake, 3.42 full service, 3.70 emergency.",
+      "topic": "physics_output_elf_34we/brake_cylinder1_pressure",
+      "scale": 1
+    },
+    "brakePipe": {
+      "$comment": "bar, measured 2026-12-28 (single player, EN76-006, rec-20261228-103502): 5.0 released, 0 in emergency; service braking does not lower it.",
+      "topic": "physics_output_elf_34we/pipe_pressure",
+      "scale": 1
+    },
+    "parkingBrakeActive": {
+      "$comment": "0 with the parking brake off, measured 2026-12-28 (single player, EN76-006, rec-20261228-103502); 1 = on: seen in the cold EN76 tutorial of 2026-12-28.",
+      "topic": "physics_output_elf_34we/spring_brake_active"
+    }
+  },
+  "handles": {
+    "drive_handle": {
+      "$comment": "master controller, measured 2026-12-28 (single player, EN76-006, rec-20261228-103502): 0 emergency, 1 full brake, 2 more brake, 3 less traction (and hold the brake), 4 hold the traction (and less brake), 5 more traction. Running = 3: it takes the power down to 0 and then coasts.",
+      "topic": "physics_input_general/drive_handle",
+      "runningValue": 3
+    }
+  },
+  "commands": {
+    "traction": [
+      {
+        "$comment": "stepped master controller, regulated on the motor power.",
+        "handle": "drive_handle",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "stepped",
+          "$comment": "3 less, 4 hold, 5 more, measured 2026-12-28 (single player, EN76-006, rec-20261228-103502): 5 raises the power by about 0.15 per second, 3 lowers it by about 0.1 per second and stops at 0. 0 goes straight to 3.",
+          "decrease": 3,
+          "hold": 4,
+          "increase": 5,
+          "released": 3,
+          "feedback": [
+            {
+              "$comment": "motor power, 0 to 1, measured 2026-12-28 (single player, EN76-006, rec-20261228-103502).",
+              "topic": "physics_output_elf_34we/motor1_actual_power_pct",
+              "weight": 1
+            }
+          ],
+          "feedbackMax": 1,
+          "deadband": 0.05,
+          "unknownFeedbackMs": 2000
+        }
+      }
+    ],
+    "brake": [
+      {
+        "$comment": "service brake on the same handle, regulated on the electric brake plus the brake cylinder.",
+        "handle": "drive_handle",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "stepped",
+          "$comment": "4 less, 3 hold, 2 more, measured 2026-12-28 (single player, EN76-006, rec-20261228-103502). The feedback is the share of full braking: at speed the motors brake alone and the cylinder stays empty, below about 8 km/h the cylinder takes over (measured 2026-12-28, single player, EN96-001, rec-20261228-115311). A full demand stays at 2, position 1 (full brake) is not used.",
+          "decrease": 4,
+          "hold": 3,
+          "increase": 2,
+          "feedback": [
+            {
+              "$comment": "motor power, negative while the motors brake: -1 is full electric braking.",
+              "topic": "physics_output_elf_34we/motor1_actual_power_pct",
+              "weight": -1
+            },
+            {
+              "$comment": "brake cylinder 1 pressure, bar; 3.42 at full service, measured 2026-12-28 (single player, EN76-006, rec-20261228-103502).",
+              "topic": "physics_output_elf_34we/brake_cylinder1_pressure",
+              "weight": 0.2924
+            }
+          ],
+          "feedbackMax": 1,
+          "deadband": 0.05,
+          "unknownFeedbackMs": 2000
+        }
+      }
+    ],
+    "emergency": {
+      "$comment": "emergency position 0, measured 2026-12-28 (single player, EN76-006, rec-20261228-103502): the pipe is empty after about 2 s.",
+      "handle": "drive_handle",
+      "value": 0
+    },
+    "emergencyRecovery": [
+      {
+        "kind": "set",
+        "$comment": "handle back to 3, measured 2026-12-28 (single player, EN76-006, rec-20261228-103502).",
+        "handle": "drive_handle",
+        "value": 3
+      },
+      {
+        "kind": "holdUntil",
+        "$comment": "hold unlock_brake_pipe until the pipe is full, measured 2026-12-28 (single player, EN76-006, rec-20261228-103502): about 7 s. Released at 3.95 bar the pipe emptied again. 30 s timeout.",
+        "topic": "physics_input_general/unlock_brake_pipe",
+        "pressed": 1,
+        "released": 0,
+        "until": {
+          "$comment": "pipe pressure, bar.",
+          "topic": "physics_output_elf_34we/pipe_pressure",
+          "op": "gte",
+          "value": 4.9
+        },
+        "timeoutMs": 30000
+      }
+    ]
+  }
+}

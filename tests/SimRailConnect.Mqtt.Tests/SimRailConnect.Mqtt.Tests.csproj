@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>SimRailConnect.Mqtt.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="8.10.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/SimRailConnect.Mqtt/SimRailConnect.Mqtt.csproj" />
+    <ProjectReference Include="../../src/SimRailConnect.Mqtt.Cli/SimRailConnect.Mqtt.Cli.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="../fixtures/*.jsonl" Link="fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="TestProfiles/**/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="DeclaredTopics.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../src/SimRailConnect.Mqtt/Profiles/profile.schema.json" Link="profile.schema.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

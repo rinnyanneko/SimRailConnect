@@ -1,0 +1,37 @@
+{
+  "$schema": "../profile.schema.json",
+  "id": "general",
+  "designations": [],
+  "topicPrefixes": [],
+  "readings": {
+    "speed": {
+      "$comment": "km/h, float, always positive, pushed about 10 times a second while moving, and the only speed with a current value in the catalog (known at once after connecting to a running session). Measured 2026-12-28 in single player: on the 163 integrated over 611 m it was 0.0 to 0.4 m off the signal distance, on the 36WEd 671.5 m against 671.0 m of the odometer. physics_output_*/velocity is the same within 0.3 km/h on the 36WEd, Elf, Dragon 2, Traxx and ET22 (mostly within 0.1); on the EU07 and EP08 it is negative while rolling back, on the EN57 it stays at 0. The cab gauge of the 163 is an integer and was up to 5.6 m off in 90 m.",
+      "topic": "trainset/speed", "scale": 1
+    },
+    "nextSignalDistance": { "topic": "trainset/next_signal_distance", "scale": 1 },
+    "nextSignalSpeed": { "topic": "trainset/next_signal_speed", "scale": 1 },
+    "nextSignalNextSpeed": { "topic": "trainset/next_signal_next_speed", "scale": 1 },
+    "nextSignalShuntingSpeed": { "topic": "trainset/next_signal_shunting_speed", "scale": 1 },
+    "nextDistantSignalDistance": { "topic": "trainset/next_distant_signal_distance", "scale": 1 },
+    "brakingFactor": { "topic": "trainset/braking_factor", "scale": 1 },
+    "mass": { "topic": "trainset/mass", "scale": 1 },
+    "length": { "topic": "trainset/length", "scale": 1 },
+    "isBotDriving": { "topic": "trainset/is_bot_driving", "scale": 1 },
+    "timeHours": { "topic": "physics_output_general/time_hours", "scale": 1 },
+    "timeMinutes": { "topic": "physics_output_general/time_minutes", "scale": 1 },
+    "timeSeconds": { "topic": "physics_output_general/time_seconds", "scale": 1 },
+    "shpDisabled": { "topic": "physics_output_general/security_system_shp_disabled", "scale": 1 },
+    "caDisabled": { "topic": "physics_output_general/security_system_ca_disabled", "scale": 1 },
+    "sifaDisabled": { "topic": "physics_output_general/security_system_sifa_disabled", "scale": 1 },
+    "etcsDisabled": { "topic": "physics_output_general/security_system_etcs_disabled", "scale": 1 }
+  },
+  "handles": {},
+  "commands": {
+    "traction": [],
+    "brake": [],
+    "emergency": null,
+    "emergencyRecovery": [],
+    "direction": null,
+    "doors": null
+  }
+}

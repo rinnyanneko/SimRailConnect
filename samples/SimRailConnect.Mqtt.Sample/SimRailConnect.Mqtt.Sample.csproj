@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>SimRailConnect.Mqtt.Sample</RootNamespace>
+    <AssemblyName>SimRailConnect.Mqtt.Sample</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <Description>In-game acceptance sample for SimRailConnect.Mqtt: prints the state and sends control commands typed on stdin.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/SimRailConnect.Mqtt/SimRailConnect.Mqtt.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,31 @@
+{
+  "$schema": "../../../../src/SimRailConnect.Mqtt/Profiles/profile.schema.json",
+  "id": "test-regulator",
+  "designations": ["reg"],
+  "topicPrefixes": ["physics_input_reg/", "physics_output_reg/"],
+  "readings": {
+    "speed": { "topic": "physics_output_reg/speedometer" },
+    "speedRegulatorActive": { "topic": "physics_output_general/speed_ctrl_status" }
+  },
+  "handles": {
+    "main_brake": { "topic": "physics_input_reg/main_brake", "runningValue": 4 }
+  },
+  "commands": {
+    "brake": [
+      {
+        "handle": "main_brake", "from": 0, "to": 1,
+        "mapping": {
+          "kind": "stepped", "decrease": 3, "hold": 4, "increase": 5,
+          "feedback": [ { "topic": "physics_output_reg/brakecyl_pressure", "weight": 1 } ],
+          "feedbackMax": 3.8, "deadband": 0.05
+        }
+      }
+    ],
+    "emergency": { "handle": "main_brake", "value": 6 },
+    "speedRegulator": {
+      "enable": { "topic": "physics_input_reg/control_mode", "on": 1 },
+      "setpoint": { "topic": "physics_input_reg/speed_ctrl_rq", "values": [0,10,20,30,40,50,60,70,80,90,100,110,120], "releaseValue": 0, "pressMs": 1000, "repressIntervalMs": 5000 },
+      "mode": { "topic": "physics_input_reg/driving_mode", "stop": 0, "coast": 1, "run": 2, "start": 3, "startUntilKmh": 5 }
+    }
+  }
+}

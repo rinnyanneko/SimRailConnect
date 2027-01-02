@@ -1,0 +1,46 @@
+{
+  "$schema": "../../../../src/SimRailConnect.Mqtt/Profiles/profile.schema.json",
+  "id": "test-stepped-shared",
+  "designations": ["TEST1"],
+  "topicPrefixes": ["physics_input_testshared/"],
+  "readings": {
+    "speed": { "topic": "physics_output_test/speed", "scale": 3.6 }
+  },
+  "handles": {
+    "drive_handle": { "topic": "physics_input_test/drive_handle", "runningValue": 0 },
+    "main_brake": { "topic": "physics_input_test/main_brake", "runningValue": 1 }
+  },
+  "commands": {
+    "traction": [
+      {
+        "handle": "drive_handle", "from": 0, "to": 1,
+        "mapping": { "kind": "range", "segments": [ { "inFrom": 0, "inTo": 1, "outFrom": 0, "outTo": 1 } ] }
+      }
+    ],
+    "brake": [
+      {
+        "handle": "main_brake", "from": 0, "to": 0.5,
+        "mapping": {
+          "kind": "stepped", "decrease": 0, "hold": 1, "increase": 2,
+          "feedback": [ { "topic": "physics_output_test/brakecyl_pressure", "weight": 1 } ],
+          "feedbackMax": 3.8, "deadband": 0.05
+        }
+      },
+      {
+        "handle": "drive_handle", "from": 0.5, "to": 1,
+        "mapping": { "kind": "range", "segments": [ { "inFrom": 0, "inTo": 1, "outFrom": 0, "outTo": -1.001 } ] }
+      }
+    ],
+    "emergency": { "handle": "main_brake", "value": 5 },
+    "emergencyRecovery": [
+      { "kind": "set", "handle": "main_brake", "value": 1 },
+      {
+        "kind": "holdUntil", "topic": "physics_input_test/unlock_brake_pipe", "pressed": 1, "released": 0,
+        "until": { "topic": "physics_output_test/brakepipelocked", "op": "eq", "value": 0 }, "timeoutMs": 5000
+      },
+      { "kind": "waitUntil", "until": { "topic": "physics_output_test/pipe_pressure", "op": "gte", "value": 4.8 }, "timeoutMs": 30000 }
+    ],
+    "direction": null,
+    "doors": null
+  }
+}

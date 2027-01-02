@@ -1,0 +1,105 @@
+{
+  "$schema": "../profile.schema.json",
+  "$comment": "EN57 and EN71 (\"Kibel\"). Designation EN57-009 measured 2026-12-28 (single player, EN57-009, rec-20261228-115311), EN71-004 (same recording) the same day, which behaved the same, also with the emergency brake at 36 km/h, recovery and departure after it (rec-20261228-172954). Its own topics velocity and odometer are declared but stayed at 0 while the train ran, so there is no odometer here. The electro-pneumatic (EP) brake has to be switched on, as it is in a ready-to-drive train.",
+  "id": "en57",
+  "designations": ["EN57", "EN71"],
+  "topicPrefixes": ["physics_input_en57/", "physics_output_en57/"],
+  "readings": {
+    "brakeCylinder": {
+      "$comment": "bar, measured 2026-12-28 (single player, EN57-009, rec-20261228-115311): 0 released to 2.49 at full service and emergency.",
+      "topic": "physics_output_en57/brake_cylinder1_pressure",
+      "scale": 1
+    },
+    "brakePipe": {
+      "$comment": "bar, measured 2026-12-28 (single player, EN57-009, rec-20261228-115311): 5.0 released, 0 in emergency; the electro-pneumatic brake does not lower it.",
+      "topic": "physics_output_en57/pipe_pressure",
+      "scale": 1
+    }
+  },
+  "handles": {
+    "main_controller": {
+      "$comment": "main controller, 0 to 6 in whole notches; 1 and 2 measured 2026-12-28 (single player, EN57-009, rec-20261228-115311), the rest: wiki MQTT/Trains/Kibel (read 2026-12-28), not measured. Running = 0.",
+      "topic": "physics_input_en57/main_controller",
+      "runningValue": 0
+    },
+    "main_brake": {
+      "$comment": "brake valve, measured 2026-12-28 (single player, EN57-009, rec-20261228-115311): 0 EP release, 1 EP running (keeps the EP brake as it is), 3 EP brake, 6 emergency. 4 pneumatic running, 5 hold and 5.6 brake work on the pipe but DO NOT RELEASE an EP brake that is applied, and a ready-to-drive train starts with 1.26 bar of it. Running = 1.",
+      "topic": "physics_input_en57/main_brake",
+      "runningValue": 1
+    }
+  },
+  "commands": {
+    "traction": [
+      {
+        "$comment": "main controller; the vehicle notches up by itself.",
+        "handle": "main_controller",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "positions",
+          "$comment": "notch n = level n/6: wiki MQTT/Trains/Kibel (read 2026-12-28), not measured.",
+          "rounding": "nearest",
+          "positions": [
+            { "value": 0, "level": 0.0 },
+            { "value": 1, "level": 0.166667 },
+            { "value": 2, "level": 0.333333 },
+            { "value": 3, "level": 0.5 },
+            { "value": 4, "level": 0.666667 },
+            { "value": 5, "level": 0.833333 },
+            { "value": 6, "level": 1.0 }
+          ]
+        }
+      }
+    ],
+    "brake": [
+      {
+        "$comment": "service brake with the electro-pneumatic positions.",
+        "handle": "main_brake",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "stepped",
+          "$comment": "0 release (about 0.6 bar per second), 1 hold, 3 brake (about 1 bar per second), measured 2026-12-28 (single player, EN57-009, rec-20261228-115311). Demand 0 stays at 0, which also releases the start brake when the pressure is not known yet. feedbackMax: 2.49 bar.",
+          "decrease": 0,
+          "hold": 1,
+          "increase": 3,
+          "released": 0,
+          "feedback": [
+            {
+              "$comment": "brake cylinder pressure, bar.",
+              "topic": "physics_output_en57/brake_cylinder1_pressure",
+              "weight": 1
+            }
+          ],
+          "feedbackMax": 2.49,
+          "deadband": 0.15,
+          "unknownFeedbackMs": 1000
+        }
+      }
+    ],
+    "emergency": {
+      "$comment": "emergency position 6, measured 2026-12-28 (single player, EN57-009, rec-20261228-115311): the pipe is empty after about 4 s.",
+      "handle": "main_brake",
+      "value": 6
+    },
+    "emergencyRecovery": [
+      {
+        "kind": "set",
+        "$comment": "back to EP running (1), which recharges the pipe; the cylinder then empties by itself, measured 2026-12-28 (single player, EN57-009, rec-20261228-115311).",
+        "handle": "main_brake",
+        "value": 1
+      },
+      {
+        "kind": "waitUntil",
+        "$comment": "0 to 5.0 bar in about 4 s, measured 2026-12-28 (single player, EN57-009, rec-20261228-115311); 60 s timeout.",
+        "until": {
+          "$comment": "pipe pressure, bar.",
+          "topic": "physics_output_en57/pipe_pressure",
+          "op": "gte",
+          "value": 4.7
+        },
+        "timeoutMs": 60000
+      }
+    ]
+  }
+}

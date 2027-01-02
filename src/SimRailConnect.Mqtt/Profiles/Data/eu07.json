@@ -1,0 +1,183 @@
+{
+  "$schema": "../profile.schema.json",
+  "$comment": "EU07, EP07 (type 4E) and EP08 (type 102E): same topics and the same handle positions. Designation EU07-096 measured 2026-12-28 (single player, EU07-096, rec-20261228-115311), EP08-001 (same recording) the same day. EP07-135 (rec-20261228-172954) the same day: driven through the library with braking, emergency brake at 38 km/h, recovery, partial and full service brake after it (1.74 and 4.07 bar) and departure.",
+  "id": "eu07",
+  "designations": ["EU07", "EP07", "EP08"],
+  "topicPrefixes": ["physics_input_eu07/", "physics_output_eu07/"],
+  "readings": {
+    "odometer": {
+      "$comment": "metres, measured 2026-12-28 (single player, EU07-096, rec-20261228-115311).",
+      "topic": "physics_output_eu07/odometer",
+      "scale": 1
+    },
+    "brakeCylinder": {
+      "$comment": "bar, measured 2026-12-28 (single player, EU07-096, rec-20261228-115311): 0 released, 3.9 at full service, 4.14 in emergency.",
+      "topic": "physics_output_eu07/brake_cylinder1_pressure",
+      "scale": 1
+    },
+    "brakePipe": {
+      "$comment": "bar, measured 2026-12-28 (single player, EU07-096, rec-20261228-115311): 5.0 released (up to 6.8 for about 20 s while it is being filled), 3.47 at full service, 0 in emergency.",
+      "topic": "physics_output_eu07/pipe_pressure",
+      "scale": 1
+    }
+  },
+  "handles": {
+    "drive_handle": {
+      "$comment": "main controller, 0 to 43 in whole notches; 0, 1, 2 and 5 measured 2026-12-28 (single player, EU07-096, rec-20261228-115311), the rest: wiki MQTT/Trains/4E and 102E (read 2026-12-28), not measured. Running = 0.",
+      "topic": "physics_input_general/drive_handle",
+      "runningValue": 0
+    },
+    "main_brake": {
+      "$comment": "train brake valve: 2 running, 3 initial to 6 full service, 8 emergency, measured 2026-12-28 (single player, EU07-096, rec-20261228-115311). Exactly 2.5 and 4.5 empty and lock the brake pipe like an emergency brake (measured 2026-12-28 (single player, EU07-096, rec-20261228-115311), 4.5 three times), so no level uses a half. Running = 2.",
+      "topic": "physics_input_general/main_brake",
+      "runningValue": 2
+    }
+  },
+  "commands": {
+    "traction": [
+      {
+        "$comment": "main controller. The level is only the share of the 43 notches: the library neither notches up slowly nor avoids the resistor notches, the caller has to.",
+        "handle": "drive_handle",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "positions",
+          "$comment": "notch n = level n/43: wiki MQTT/Trains/4E and 102E (read 2026-12-28), not measured. Notch 1 has a level just above 0, so that any demand closes the line contactors.",
+          "rounding": "nearest",
+          "positions": [
+            { "value": 0, "level": 0.0 },
+            { "value": 1, "level": 0.001 },
+            { "value": 2, "level": 0.046512 },
+            { "value": 3, "level": 0.069767 },
+            { "value": 4, "level": 0.093023 },
+            { "value": 5, "level": 0.116279 },
+            { "value": 6, "level": 0.139535 },
+            { "value": 7, "level": 0.162791 },
+            { "value": 8, "level": 0.186047 },
+            { "value": 9, "level": 0.209302 },
+            { "value": 10, "level": 0.232558 },
+            { "value": 11, "level": 0.255814 },
+            { "value": 12, "level": 0.27907 },
+            { "value": 13, "level": 0.302326 },
+            { "value": 14, "level": 0.325581 },
+            { "value": 15, "level": 0.348837 },
+            { "value": 16, "level": 0.372093 },
+            { "value": 17, "level": 0.395349 },
+            { "value": 18, "level": 0.418605 },
+            { "value": 19, "level": 0.44186 },
+            { "value": 20, "level": 0.465116 },
+            { "value": 21, "level": 0.488372 },
+            { "value": 22, "level": 0.511628 },
+            { "value": 23, "level": 0.534884 },
+            { "value": 24, "level": 0.55814 },
+            { "value": 25, "level": 0.581395 },
+            { "value": 26, "level": 0.604651 },
+            { "value": 27, "level": 0.627907 },
+            { "value": 28, "level": 0.651163 },
+            { "value": 29, "level": 0.674419 },
+            { "value": 30, "level": 0.697674 },
+            { "value": 31, "level": 0.72093 },
+            { "value": 32, "level": 0.744186 },
+            { "value": 33, "level": 0.767442 },
+            { "value": 34, "level": 0.790698 },
+            { "value": 35, "level": 0.813953 },
+            { "value": 36, "level": 0.837209 },
+            { "value": 37, "level": 0.860465 },
+            { "value": 38, "level": 0.883721 },
+            { "value": 39, "level": 0.906977 },
+            { "value": 40, "level": 0.930233 },
+            { "value": 41, "level": 0.953488 },
+            { "value": 42, "level": 0.976744 },
+            { "value": 43, "level": 1.0 }
+          ]
+        }
+      }
+    ],
+    "brake": [
+      {
+        "$comment": "service brake on the train brake valve.",
+        "handle": "main_brake",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "positions",
+          "$comment": "the valve holds the pipe at 4.65 bar in 3, 4.27 in 4, 3.87 in 5 and 3.47 in 6 (measured 2026-12-28 (single player, EU07-096, rec-20261228-115311)); the level is the pipe reduction as a share of the one in 6. Steps of 0.2 to stay clear of 4.5.",
+          "rounding": "atLeast",
+          "positions": [
+            { "value": 2, "level": 0 },
+            { "value": 3, "level": 0.229 },
+            { "value": 3.2, "level": 0.28 },
+            { "value": 3.4, "level": 0.332 },
+            { "value": 3.6, "level": 0.383 },
+            { "value": 3.8, "level": 0.435 },
+            { "value": 4, "level": 0.486 },
+            { "value": 4.2, "level": 0.537 },
+            { "value": 4.4, "level": 0.589 },
+            { "value": 4.6, "level": 0.64 },
+            { "value": 4.8, "level": 0.692 },
+            { "value": 5, "level": 0.743 },
+            { "value": 5.2, "level": 0.794 },
+            { "value": 5.4, "level": 0.846 },
+            { "value": 5.6, "level": 0.897 },
+            { "value": 5.8, "level": 0.949 },
+            { "value": 6, "level": 1.0 }
+          ]
+        }
+      }
+    ],
+    "tractionInterlock": {
+      "$comment": "the line contactors close only in notch 1: written straight from 0 to 5, 10, 13 or 28 the handle gives no power until it has been at 0 again. 0.3 s in notch 1 was too short, 0.6 s enough, measured 2026-12-28 (single player, EU07-096, rec-20261228-115311); from there the game notches up by itself. The contactors open with about 2.3 bar in the cylinder and can close again below about 1, measured 2026-12-28 (single player, EU07-096, rec-20261228-115311).",
+      "feedback": "physics_output_eu07/brake_cylinder1_pressure",
+      "releasedAtOrBelow": 0.5,
+      "releaseValue": 0,
+      "unlockValue": 1,
+      "unlockMs": 1000
+    },
+    "emergency": {
+      "$comment": "emergency position 8, measured 2026-12-28 (single player, EU07-096, rec-20261228-115311): the pipe is empty after 1 s and stays locked.",
+      "handle": "main_brake",
+      "value": 8
+    },
+    "emergencyRecovery": [
+      {
+        "kind": "set",
+        "$comment": "back to running (2). The pipe stays empty until the unlock button is held, measured 2026-12-28 (single player, EU07-096, rec-20261228-115311).",
+        "handle": "main_brake",
+        "value": 2
+      },
+      {
+        "kind": "holdUntil",
+        "$comment": "unlock and release button; released with -1, because 0 leaves it pressed. The pipe of the light engine takes 2 to 5 s; released at 2.4 bar it locks again, measured 2026-12-28 (single player, EU07-096, rec-20261228-115311). As short as possible: while the cylinder still has pressure the button also empties the control reservoir of the locomotive. Held from the emergency brake on for 28 s, the EP08 had no cylinder pressure at all afterwards at full service (EU07: the same after 7 s, 3.3 bar after 20 s), measured 2026-12-28 (EP08-001 and EU07-096, rec-20261228-115311). 180 s timeout for a long train.",
+        "topic": "physics_input_eu07/unlock_and_release_rq",
+        "pressed": 1,
+        "released": -1,
+        "until": {
+          "$comment": "pipe pressure, bar.",
+          "topic": "physics_output_eu07/pipe_pressure",
+          "op": "gte",
+          "value": 4.9
+        },
+        "timeoutMs": 180000
+      },
+      {
+        "kind": "waitUntil",
+        "$comment": "the cylinder empties by itself, 9 s from 4.1 bar with the brake regime at P, measured 2026-12-28 (EP08-001, rec-20261228-115311). 60 s timeout.",
+        "until": {
+          "$comment": "cylinder pressure, bar.",
+          "topic": "physics_output_eu07/brake_cylinder1_pressure",
+          "op": "lte",
+          "value": 0.1
+        },
+        "timeoutMs": 60000
+      },
+      {
+        "kind": "press",
+        "$comment": "with the cylinder empty the button refills the control reservoir. Without this press a 40 % demand gave 0.27 bar, after 8 s 0.91, after 15 s 1.06 and after 30 s the normal 1.50 (full service 3.8), measured 2026-12-28 (EP08-001, rec-20261228-115311).",
+        "topic": "physics_input_eu07/unlock_and_release_rq",
+        "pressed": 1,
+        "released": -1,
+        "holdMs": 30000
+      }
+    ]
+  }
+}

@@ -1,0 +1,99 @@
+{
+  "$schema": "../profile.schema.json",
+  "$comment": "Impuls 36WEd and EN98A ('Impuls 2' in older notes means the 36WEd, user-confirmed 2026-12-12). designation '36wed' measured 2026-12-12 (simrail-mqtt-20261212-104115), 'EN98A-006' 2026-12-28 (single player, rec-20261228-133247), which behaved the same: driven through the library up to 27 km/h with electric brake, emergency brake while moving, recovery and departure right after it; emergency brake at 46 km/h, recovery and departure, and traction right after electric braking at 47 km/h without a lock (no brakingWhile needed): 36wed-001, 2026-12-28 (rec-20261228-172954); '36WEa' is another version of the 36WEd (user, 2026-12-28), its designation has not been seen; '37WEa' is the type of the EN98A (the train list on INT6 shows 'EN98A (37WEa)'), whose designation is 'EN98A-004': driven on the multiplayer server INT6, 2026-12-28 (rec-20261228-214853), emergency brake at 70 km/h, recovery and departure, traction right after electric braking at 38 km/h without a lock, electric brake from 120 km/h and a service stop; topic prefixes from its catalog; the prefix match is relied on while the designation has not been pushed yet (mid-session connect, vehicle-change-1-impuls). Only physics_input_impuls/* inputs work: physics_input_general/main_brake had no effect (simrail-mqtt-write-20261212-190343 / -190356).",
+  "id": "impuls",
+  "designations": ["36wed", "36WEa", "37WEa", "EN98A"],
+  "topicPrefixes": ["physics_input_impuls/", "physics_output_impuls/"],
+  "readings": {
+    "odometer": {
+      "$comment": "measured 2026-12-12, simrail-mqtt-20261212-104115: metres (230.2 m integrated speed vs 228.3 m odometer).",
+      "topic": "physics_output_impuls/odometer", "scale": 1
+    },
+    "brakeCylinder": {
+      "$comment": "measured 2026-12-12, simrail-mqtt-20261212-190202 / write test 190343: bar.",
+      "topic": "physics_output_impuls/brakecyl_pressure", "scale": 1
+    },
+    "brakePipe": {
+      "$comment": "measured 2026-12-12, simrail-mqtt-20261212-190202: bar (back to 4.8 about 2 s after the lock lamp goes off).",
+      "topic": "physics_output_impuls/pipe_pressure", "scale": 1
+    },
+    "parkingBrakeActive": {
+      "$comment": "catalog of simrail-mqtt-20261212-190202 (output, float 0/1); user-confirmed 2026-12-12: traction applied with the parking brake on locks traction until drive_handle returns to 0.",
+      "topic": "physics_output_impuls/spring_brake_active"
+    },
+    "directionForward": { "$comment": "lamp, 0/1, measured 2026-12-28 (single player, 36wed-001, rec-20261228-133247).", "topic": "physics_output_impuls/direction_forward" },
+    "directionNeutral": { "$comment": "lamp, 0/1, measured 2026-12-28 (single player, 36wed-001, rec-20261228-133247).", "topic": "physics_output_impuls/direction_neutral" },
+    "directionReverse": { "$comment": "lamp, 0/1, measured 2026-12-28 (single player, 36wed-001, rec-20261228-133247).", "topic": "physics_output_impuls/direction_backward" }
+  },
+  "handles": {
+    "drive_handle": {
+      "$comment": "master controller, user-confirmed 2026-12-12 (185844 / 190202): 0 to 1 traction, 0 to -1 electric brake, -1.001 emergency. Running = 0.",
+      "topic": "physics_input_impuls/drive_handle", "runningValue": 0
+    },
+    "main_brake": {
+      "$comment": "train brake valve, 2026-12-12 (write test 190343): 0 overcharge, 1 running, 2 brake decrease, 3 brake hold, 4 brake increase, 5 emergency. Running = 1. Not used for service braking in v1. A ready-to-drive 36wed loads with it applied (pipe 4.2 bar): the brakes then do not release for traction and an emergency brake recovery times out; after writing 1 the pipe fills to 5 bar and both work (36wed-001, 2026-12-28, rec-20261228-172954).",
+      "topic": "physics_input_impuls/main_brake", "runningValue": 1
+    }
+  },
+  "commands": {
+    "tractionInterlock": {
+      "$comment": "user procedure 2026-12-12 (0.001 until the cylinder is empty, neutral, then the demand), measured 2026-12-28 (36wed-001, rec-20261228-104401; EN98A-006, rec-20261228-133247). The brakes release only with drive_handle above 0; neutral applies the holding brake (2.3 bar) again at standstill, which alone does not lock traction and releases under power. Leaving neutral while the air brake still has pressure (seen up to 14 s after an emergency brake, and after the parking brake) does lock it, with an empty cylinder too, until the handle is back at neutral. reapplyGraceMs: the holding brake that neutral applies takes about 2 s to release under power, so it must not start the sequence over.",
+      "feedback": "physics_output_impuls/brakecyl_pressure", "releasedAtOrBelow": 0.1,
+      "releaseValue": 0.001, "unlockValue": 0, "unlockMs": 500, "reapplyGraceMs": 5000
+    },
+    "traction": [
+      {
+        "$comment": "traction on the master controller (185844 / 190202).",
+        "handle": "drive_handle", "from": 0, "to": 1,
+        "mapping": {
+          "kind": "range",
+          "segments": [
+            { "$comment": "0 -> 0 (neutral) ... 1 -> 1 (full traction).", "inFrom": 0, "inTo": 1, "outFrom": 0, "outTo": 1 }
+          ]
+        }
+      }
+    ],
+    "brake": [
+      {
+        "$comment": "electric brake on the master controller (185844 / 190202); the brake valve main_brake is not used for service braking in v1.",
+        "handle": "drive_handle", "from": 0, "to": 1,
+        "mapping": {
+          "kind": "range",
+          "segments": [
+            { "$comment": "0 -> 0 ... 1 -> -1 (full electric brake); NOT -1.001, that is the emergency brake.", "inFrom": 0, "inTo": 1, "outFrom": 0, "outTo": -1 }
+          ]
+        }
+      }
+    ],
+    "emergency": {
+      "$comment": "master controller pulled fully back, user-confirmed 2026-12-12 (185844 / 190202). Not emergency_brake_bt: it brakes as well, but also opens the main breaker (measured 2026-12-28, rec-20261228-133247). physics_input_general/emergency_brake_button and emergency_brake_button_flag have no effect here (same recording).",
+      "handle": "drive_handle", "value": -1.001
+    },
+    "emergencyRecovery": [
+      {
+        "kind": "set",
+        "$comment": "master controller back to 0, measured 2026-12-12, simrail-mqtt-20261212-190202.",
+        "handle": "drive_handle", "value": 0
+      },
+      {
+        "kind": "holdUntil",
+        "$comment": "hold unlock_brake_pipe until the brake-pipe lock lamp goes off (~4 s measured, 190202); 15 s timeout.",
+        "topic": "physics_input_impuls/unlock_brake_pipe", "pressed": 1, "released": 0,
+        "until": { "$comment": "lock lamp off (190202).", "topic": "physics_output_impuls/brakepipelocked", "op": "eq", "value": 0 },
+        "timeoutMs": 15000
+      },
+      {
+        "kind": "waitUntil",
+        "$comment": "pipe recharged ~2 s after the lamp goes off (190202); 30 s timeout.",
+        "until": { "$comment": "pipe pressure, bar (190202).", "topic": "physics_output_impuls/pipe_pressure", "op": "gte", "value": 4.7 },
+        "timeoutMs": 30000
+      }
+    ],
+    "direction": {
+      "$comment": "direction buttons, measured 2026-12-28 (single player, 36wed-001, rec-20261228-133247), at standstill: 1 forward, 2 neutral, -1 reverse, then 0; the lamp follows at once. Without power (after the red button emergency_brake_bt, which opens the main breaker) the vehicle only accepts neutral. Doors are left out: door_left / door_right held for about 4 s light door_*_allowed for 15 s and door_close puts it out, but whether the doors opened was not seen.",
+      "forward": { "$comment": "measured 2026-12-28 (single player, 36wed-001, rec-20261228-133247).", "topic": "physics_input_impuls/direction_rq", "pressed": 1, "released": 0, "holdMs": 500 },
+      "neutral": { "$comment": "measured 2026-12-28 (single player, 36wed-001, rec-20261228-133247).", "topic": "physics_input_impuls/direction_rq", "pressed": 2, "released": 0, "holdMs": 500 },
+      "reverse": { "$comment": "measured 2026-12-28 (single player, 36wed-001, rec-20261228-133247).", "topic": "physics_input_impuls/direction_rq", "pressed": -1, "released": 0, "holdMs": 500 }
+    }
+  }
+}

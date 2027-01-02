@@ -1,0 +1,134 @@
+{
+  "$schema": "../profile.schema.json",
+  "$comment": "Dragon 2: ET25 / E6ACTa and the dual-mode E6ACTadb. Designations 'E6ACTa-014', 'ET25-002' and 'E6ACTadb-027' seen in the game on 2026-12-28; all three were driven through the library with braking at speed, emergency brake while moving, recovery and departure after it (rec-20261228-172954). ETCS has to be started by the driver, otherwise its roll-away protection brakes after a few metres.",
+  "id": "e6act",
+  "designations": ["E6ACTa", "E6ACTadb", "E6ACT", "ET25"],
+  "topicPrefixes": ["physics_input_e6act/", "physics_output_e6act/"],
+  "readings": {
+    "odometer": {
+      "$comment": "metres as in the EN76 and 36WEd recordings of 2026-12-12 (same field name); not measured on this vehicle.",
+      "topic": "physics_output_e6act/odometer",
+      "scale": 1
+    },
+    "brakeCylinder": {
+      "$comment": "bar, measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703): 0 released to 3.79. Stays 0 at speed: the electric brake replaces the air brake.",
+      "topic": "physics_output_e6act/brake_cylinder1_pressure",
+      "scale": 1
+    },
+    "brakePipe": {
+      "$comment": "bar, measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703): 5.0 released, 3.43 at full service, 0 in emergency.",
+      "topic": "physics_output_e6act/pipe_pressure",
+      "scale": 1
+    },
+    "parkingBrakeActive": {
+      "$comment": "measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703): 1 with the spring brake on, 0 within 1 s after spring_brake_rq = -1.",
+      "topic": "physics_output_e6act/spring_brake_active"
+    }
+  },
+  "handles": {
+    "drive_handle": {
+      "$comment": "master controller -1 (electric brake) to 1 (traction). 0 to 0.7: measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703); the rest: wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured. Only the traction half is used. Running = 0.",
+      "topic": "physics_input_general/drive_handle",
+      "runningValue": 0
+    },
+    "main_brake": {
+      "$comment": "train brake valve: 1 decrease, 2 hold, 3 increase, 4 emergency: measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703); 0 high flow: wiki MQTT/Trains/Dragon2 (read 2026-12-28), not measured. Running = 2.",
+      "topic": "physics_input_general/main_brake",
+      "runningValue": 2
+    }
+  },
+  "commands": {
+    "tractionInterlock": {
+      "$comment": "measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703): traction applied with 0.26 bar or more in the cylinder (or with the spring brake on) stays without power until drive_handle is back at 0; at about 0.2 bar it worked. So traction waits at 0 until the cylinder is empty. No unlock step: the handle already waits at 0. brakingReleaseMs, measured 2026-12-28 (single player, ET25-002, rec-20261228-172954): once the motor power was back at 0, 0.4 s at 0 were enough; 1 s leaves a margin.",
+      "feedback": "physics_output_e6act/brake_cylinder1_pressure",
+      "releasedAtOrBelow": 0.1,
+      "releaseValue": 0,
+      "unlockValue": 0,
+      "unlockMs": 0,
+      "brakingWhile": {
+        "$comment": "electric brake, measured 2026-12-28 (single player, ET25-002, rec-20261228-172954): after braking at speed the motor power goes back from -0.25 to 0 in about 9 s with an empty cylinder; traction demanded meanwhile stays off until drive_handle has been back at 0. -0.001 leaves out rounding.",
+        "topic": "physics_output_e6act/motor1_actual_power_pct",
+        "op": "lte",
+        "value": -0.001
+      },
+      "brakingReleaseMs": 1000
+    },
+    "traction": [
+      {
+        "$comment": "traction half of the master controller.",
+        "handle": "drive_handle",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "range",
+          "$comment": "motor power equals the handle value (0.2 -> 0.2, 0.3 -> 0.3), measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703).",
+          "segments": [
+            {
+              "$comment": "0 -> 0 (neutral) ... 1 -> 1 (full traction).",
+              "inFrom": 0,
+              "inTo": 1,
+              "outFrom": 0,
+              "outTo": 1
+            }
+          ]
+        }
+      }
+    ],
+    "brake": [
+      {
+        "$comment": "train brake; at speed the vehicle brakes electrically instead of with air.",
+        "handle": "main_brake",
+        "from": 0,
+        "to": 1,
+        "mapping": {
+          "kind": "stepped",
+          "$comment": "1 decrease, 2 hold, 3 increase: the pipe changes by about 0.2 bar per second, measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703). Regulated on the pipe because the cylinder stays empty at speed. feedbackMax: the cylinder is full (3.79 bar) with the pipe at 3.55 bar.",
+          "decrease": 1,
+          "hold": 2,
+          "increase": 3,
+          "feedback": [
+            {
+              "$comment": "brake pipe pressure, bar; the feedback is 5 bar minus this.",
+              "topic": "physics_output_e6act/pipe_pressure",
+              "weight": -1
+            }
+          ],
+          "feedbackOffset": 5,
+          "feedbackMax": 1.45,
+          "deadband": 0.05,
+          "unknownFeedbackMs": 2000
+        }
+      }
+    ],
+    "emergency": {
+      "$comment": "emergency position 4, measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703): the pipe is empty after 1 s.",
+      "handle": "main_brake",
+      "value": 4
+    },
+    "emergencyRecovery": [
+      {
+        "kind": "set",
+        "$comment": "decrease (1) recharges the pipe, measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703).",
+        "handle": "main_brake",
+        "value": 1
+      },
+      {
+        "kind": "waitUntil",
+        "$comment": "0 to 4.95 bar in about 5 s, measured 2026-12-28 (single player, E6ACTa-014, rec-20261228-111703); 60 s timeout.",
+        "until": {
+          "$comment": "pipe pressure, bar.",
+          "topic": "physics_output_e6act/pipe_pressure",
+          "op": "gte",
+          "value": 4.7
+        },
+        "timeoutMs": 60000
+      },
+      {
+        "kind": "set",
+        "$comment": "back to the hold position once recharged.",
+        "handle": "main_brake",
+        "value": 2
+      }
+    ]
+  }
+}
