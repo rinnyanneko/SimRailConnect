@@ -51,7 +51,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["topic"],
-      "description": "value = raw * scale + offset",
+      "description": "value = raw * scale + offset; scale and offset only for speed, odometer, brakeCylinder, brakePipe, nextDistantSignalDistance, brakingFactor, mass and length",
       "properties": {
         "$comment": { "$ref": "#/$defs/comment" },
         "topic": { "$ref": "#/$defs/topic" },

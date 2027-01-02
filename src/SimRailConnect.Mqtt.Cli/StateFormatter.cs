@@ -47,6 +47,7 @@ internal static class StateFormatter
         Line(sb, "DoorRightOpen", Bool(s.Doors?.RightOpen));
         Reading(sb, "BrakeCylinderBar", s.BrakeCylinderBar, Num, null);
         Reading(sb, "BrakePipeBar", s.BrakePipeBar, Num, null);
+        Reading(sb, "ParkingBrakeActive", s.ParkingBrakeActive, v => Bool(v), null);
         Line(sb, "ShpDisabled", Bool(s.Security.ShpDisabled));
         Line(sb, "CaDisabled", Bool(s.Security.CaDisabled));
         Line(sb, "SifaDisabled", Bool(s.Security.SifaDisabled));
@@ -107,6 +108,11 @@ internal static class StateFormatter
                 case HoldUntilStep hu: used.Add(hu.Topic); used.Add(hu.Until.Topic); break;
                 case WaitUntilStep wu: used.Add(wu.Until.Topic); break;
             }
+        }
+        if (p.Commands.TractionInterlock is { } interlock)
+        {
+            used.Add(interlock.Feedback);
+            if (interlock.BrakingWhile is { } braking) used.Add(braking.Topic);
         }
         if (p.Commands.Direction is { } d)
             foreach (var x in new[] { d.Forward, d.Neutral, d.Reverse }) used.Add(x.Topic);

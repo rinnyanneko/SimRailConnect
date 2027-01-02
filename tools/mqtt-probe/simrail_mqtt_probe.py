@@ -77,6 +77,7 @@ class MiniMqtt:
 
     def connect(self, timeout: float = 5.0) -> None:
         self.sock = socket.create_connection((self.host, self.port), timeout=timeout)
+        self.buf.clear()  # the rest of an earlier connection
         var = _enc_str("MQTT") + bytes([4, 0x02]) + struct.pack(">H", self.keepalive)
         self._send(0x10, var + _enc_str(self.client_id))
         ptype, _, body = self._read_packet(blocking_until=time.monotonic() + timeout)

@@ -51,7 +51,7 @@ JSON 格式的正式定義在 [`src/SimRailConnect.Mqtt/Profiles/profile.schema.
 
 ## readings：讀取欄位
 
-`readings` 的 key 是統一欄位名稱，值是 `{ "topic", "scale", "offset", "resolution" }`。統一值 = `原始值 * scale + offset`（`scale` 預設 1，`offset` 預設 0）。`resolution` 是選填的解析度描述（例如 CD163 的速度只有整數，填 1），會出現在 `TrainState.SpeedResolution`。
+`readings` 的 key 是統一欄位名稱，值是 `{ "topic", "scale", "offset", "resolution" }`。統一值 = `原始值 * scale + offset`（`scale` 預設 1，`offset` 預設 0）。只有測量值可以填 `scale` / `offset`：`speed`、`odometer`、`brakeCylinder`、`brakePipe`、`nextDistantSignalDistance`、`brakingFactor`、`mass`、`length`；填在其他欄位（開關、方向、時間、號誌）會載入失敗。`resolution` 是選填的解析度描述（例如 CD163 的速度只有整數，填 1），會出現在 `TrainState.SpeedResolution`。
 
 可用的 key：
 

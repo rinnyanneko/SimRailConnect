@@ -37,6 +37,8 @@ public static class ProfileValidator
                 if (!ReadingKeys.All.Contains(key)) Fail($"readings.{key}", $"unknown reading key '{key}'");
                 if (reading is null) Fail($"readings.{key}", "reading must not be null");
                 RequireTopic(reading.Topic, $"readings.{key}.topic");
+                if (!ReadingKeys.Scalable.Contains(key) && !(Exact.Same(reading.Scale, 1) && Exact.Same(reading.Offset, 0)))
+                    Fail($"readings.{key}.scale", "scale and offset are not supported for this reading");
                 if (reading.Resolution is <= 0) Fail($"readings.{key}.resolution", "resolution must be > 0");
             }
 

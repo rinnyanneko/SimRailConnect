@@ -66,6 +66,26 @@ public class ProfileTests
         Assert.Null(profile.Readings[ReadingKeys.Speed].Resolution);
     }
 
+    // These readings are compared, not calculated with: a scale would be ignored without a word.
+    [Theory]
+    [InlineData(ReadingKeys.ParkingBrakeActive, "\"scale\": -1, \"offset\": 1")]
+    [InlineData(ReadingKeys.DirectionForward, "\"offset\": 1")]
+    [InlineData(ReadingKeys.TimeHours, "\"scale\": 24")]
+    [InlineData(ReadingKeys.NextSignalSpeed, "\"scale\": 3.6")]
+    public void Parse_ScaleOnAReadingThatTakesNone_Throws(string key, string scaling)
+    {
+        var json = $$"""{ "id": "x", "readings": { "{{key}}": { "topic": "physics_output_x/a", {{scaling}} } } }""";
+        var ex = Assert.Throws<ProfileValidationException>(() => ProfileLoader.Parse(json, "x"));
+        Assert.Equal($"readings.{key}.scale", ex.Path);
+    }
+
+    [Fact]
+    public void Parse_ScaleOnAMeasuredReading_IsAccepted()
+    {
+        const string json = """{ "id": "x", "readings": { "brakePipe": { "topic": "physics_output_x/a", "scale": 0.01, "offset": 1 } } }""";
+        Assert.Equal(0.01, ProfileLoader.Parse(json, "x").Readings[ReadingKeys.BrakePipe].Scale);
+    }
+
     [Fact]
     public void Parse_UnknownHandleRef_Throws()
     {

@@ -40,7 +40,7 @@ internal sealed record CliArgs
                     result = result with { Unmapped = true };
                     break;
                 case "--host":
-                    if (i + 1 >= args.Length) return result with { Error = "--host needs a value" };
+                    if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1])) return result with { Error = "--host needs a value" };
                     result = result with { Host = args[++i] };
                     break;
                 case "--profiles":

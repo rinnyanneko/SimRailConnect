@@ -54,6 +54,12 @@ public static class ReadingKeys
         ParkingBrakeActive,
     };
 
+    /// <summary>The keys of measured values, where <see cref="ReadingMap.Scale"/> and <see cref="ReadingMap.Offset"/> apply.</summary>
+    internal static IReadOnlySet<string> Scalable { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Speed, Odometer, BrakeCylinder, BrakePipe, NextDistantSignalDistance, BrakingFactor, Mass, Length,
+    };
+
     /// <summary>Topic carrying the vehicle designation string used to pick a profile.</summary>
     public const string VehicleDesignationTopic = "trainset/vehicle_designation";
 

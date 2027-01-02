@@ -88,6 +88,27 @@ public class StateFormatterTests
         Assert.Equal(["trainset/alpha", "trainset/zeta"], result);
     }
 
+    [Fact]
+    public void Unmapped_ExcludesTheInterlockTopics()
+    {
+        var profile = new ProfileResolver(ProfileLoader.LoadGeneral(), ProfileLoader.LoadVehicles(null))
+            .ResolveByDesignation("E6ACT-005").Effective;
+        var interlock = profile.Commands.TractionInterlock!;
+        string[] topics = [interlock.Feedback, interlock.BrakingWhile!.Topic];
+        var raw = new Dictionary<string, RawReading>();
+        foreach (var t in topics) raw[t] = new(new TopicValue(1f, null), At, RawSource.Pushed);
+
+        Assert.Empty(StateFormatter.Unmapped(raw, profile));
+    }
+
+    [Fact]
+    public void Format_ShowsTheParkingBrake()
+    {
+        var text = StateFormatter.Format(TrainState.Disconnected with { ParkingBrakeActive = new Reading<bool>(true, At) });
+
+        Assert.Contains("\nParkingBrakeActive: True", text);
+    }
+
     [Theory]
     [InlineData("--help", true)]
     [InlineData("-h", true)]
@@ -112,6 +133,8 @@ public class StateFormatterTests
     [InlineData("--bogus")]
     [InlineData("--port")]
     [InlineData("--port", "abc")]
+    [InlineData("--host", "")]
+    [InlineData("--host", " ")]
     public void Args_RejectsBad(params string[] args)
     {
         Assert.NotNull(CliArgs.Parse(args).Error);
