@@ -145,14 +145,15 @@ internal sealed class ControlArbiter
             var done = new HashSet<string>();
             foreach (var seg in profile.Commands.Traction)
             {
-                if (!done.Add(seg.Handle)) continue;
-                var brake = FindSegment(profile.Commands.Brake, seg.Handle);
-                if (brake is not null && (brake.Mapping is SteppedMapping || !drivingTraction)) continue;
-                writes.Add(Write(seg.Handle, MapLevel(seg.Mapping, 0)));
+                var shared = FindSegment(profile.Commands.Brake, seg.Handle) is not null;
+                // Left to the brake below, which holds a stepped handle that is braking: nothing else stops its movement.
+                if (shared && !drivingTraction) continue;
+                if (done.Add(seg.Handle)) writes.Add(Write(seg.Handle, MapLevel(seg.Mapping, 0)));
             }
             foreach (var seg in profile.Commands.Brake)
             {
                 if (seg.Mapping is not SteppedMapping s) continue;
+                if (lastBrakeDemand is null && FindSegment(profile.Commands.Traction, seg.Handle) is not null) continue;
                 if (!done.Add(seg.Handle)) continue;
                 // A handle we had fully released stays at its running position; Hold would lap the brake pipe.
                 var releasedByUs = lastBrakeDemand is { } bd && SegmentLevel(seg, bd) <= 0;
@@ -262,6 +263,32 @@ internal sealed class ControlArbiter
     }
 
     /// <summary>
+    /// The EB writes once more, for a latched brake the game no longer has (or never had). Changes no state, so a failed
+    /// recovery stays visible. Empty while the emergency brake is Off or being released.
+    /// </summary>
+    public IReadOnlyList<PendingWrite> EmergencyWrites()
+    {
+        lock (gate)
+        {
+            return emergency is EmergencyBrakeState.Active or EmergencyBrakeState.RecoveryFailed ? EmergencyWritesLocked() : [];
+        }
+    }
+
+    /// <summary>
+    /// Takes over the emergency brake of the arbiter this one replaces (another profile for the same vehicle). A failed
+    /// recovery stays failed, a running one ends with the brake applied. Returns whether the brake is latched here now.
+    /// </summary>
+    public bool CarryEmergency(EmergencyBrakeState previous)
+    {
+        lock (gate)
+        {
+            if (previous == EmergencyBrakeState.Off || !HasEmergency) return false;
+            emergency = previous == EmergencyBrakeState.RecoveryFailed ? previous : EmergencyBrakeState.Active;
+            return true;
+        }
+    }
+
+    /// <summary>
     /// Starts an explicit release. Allowed from every state, including Off (after a reconnect or restart the in-game
     /// handle may still be at EB); while already Recovering it returns Ok and changes nothing (the running recovery
     /// continues). Unsupported when the profile has no emergency brake.
@@ -306,18 +333,22 @@ internal sealed class ControlArbiter
             // the pre-EB demands are never handed back (a stale full brake or traction must not come back on its own).
             tractionDemand = engaged ? 0 : null;
             brakeDemand = engaged ? 0 : null;
+            var writes = new List<PendingWrite>();
+            // The same for the speed target. EmergencyOn has dropped it, but a release does not need an EB before it.
+            if (regulator is { IsIdle: false }) AddRegulatorStopLocked(writes);
             var eb = profile.Commands.Emergency!;
             var ebNeedsRelease = EbNeedsReleaseLocked(eb);
             if (engaged)
             {
                 // The control loop releases from here (brake 0, traction 0). The EB handle must leave EB now.
-                if (!ebNeedsRelease) return [];
+                if (!ebNeedsRelease) return writes;
                 var computed = new List<PendingWrite>();
                 ComputeHandle(eb.Handle, computed);
-                return computed.Count > 0 ? computed : [Write(eb.Handle, profile.Handles[eb.Handle].RunningValue)];
+                if (computed.Count == 0) computed.Add(Write(eb.Handle, profile.Handles[eb.Handle].RunningValue));
+                writes.AddRange(computed);
+                return writes;
             }
 
-            var writes = new List<PendingWrite>();
             var done = new HashSet<string>();
             foreach (var seg in profile.Commands.Brake)
             {
@@ -362,14 +393,15 @@ internal sealed class ControlArbiter
 
     /// <summary>
     /// Computes the handle writes for the current demands; <paramref name="speedKmh"/> (null = unknown) feeds the
-    /// speed regulator, which runs only while engaged and the emergency brake is Off.
+    /// speed regulator, which runs only while engaged and the emergency brake is Off. Nothing is computed while the game's
+    /// AI drives (<paramref name="aiDrives"/>): it ignores our writes, and one makes the game take no input afterwards.
     /// </summary>
-    public IReadOnlyList<PendingWrite> Compute(double? speedKmh = null)
+    public IReadOnlyList<PendingWrite> Compute(double? speedKmh = null, bool aiDrives = false)
     {
         lock (gate)
         {
             TrackBrakingLocked(time.GetUtcNow());
-            if (emergency != EmergencyBrakeState.Off) return [];
+            if (aiDrives || emergency != EmergencyBrakeState.Off) return [];
             if (!engaged) return autoRelease ? ComputeAutoRelease() : [];
 
             UpdateInterlockLocked(time.GetUtcNow());
@@ -420,6 +452,26 @@ internal sealed class ControlArbiter
             var doors = profile.Commands.Doors;
             var press = doors is null ? null : open ? (side == DoorSide.Left ? doors.OpenLeft : doors.OpenRight) : doors.Close;
             return press is null ? (ControlResult.Unsupported, null) : (ControlResult.Ok, press);
+        }
+    }
+
+    /// <summary>
+    /// The game's AI driver took over and moves the handles itself: everything that was demanded or still being released
+    /// is dropped and must not come back once it is switched off. Writes nothing; engagement and a latched emergency
+    /// brake stay. A regulator key that is held is let go by the first <see cref="Compute"/> after the AI.
+    /// </summary>
+    public void AiTookOver()
+    {
+        lock (gate)
+        {
+            tractionDemand = null;
+            brakeDemand = null;
+            autoRelease = false;
+            interlockPhase = InterlockPhase.Idle;
+            releaseTracks.Clear();
+            unknownSince.Clear();
+            releasingBrakes.Clear();
+            regulator?.Clear();
         }
     }
 

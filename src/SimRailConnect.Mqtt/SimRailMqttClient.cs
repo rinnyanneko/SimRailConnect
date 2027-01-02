@@ -25,7 +25,9 @@ namespace SimRailConnect.Mqtt;
 /// outside it). <c>sendLock</c> serialises every control write: the arbiter call that produces writes and the
 /// publish of those writes happen under it, so a control tick's writes can never land after emergency-brake writes.
 /// Lock order is sendLock → gate → arbiter; the arbiter's read callback reads the thread-safe store only.
-/// Every link loss or vehicle change bumps <c>epoch</c>; a control write captured under an older epoch is dropped.
+/// Every link loss or vehicle change bumps <c>epoch</c>; a control write captured under an older epoch is dropped, unless
+/// it is already being sent when the change arrives.
+/// Events are raised one after another in the order of the snapshots, by whichever thread gets there first.
 /// </remarks>
 public sealed class SimRailMqttClient : IAsyncDisposable
 {
@@ -36,6 +38,9 @@ public sealed class SimRailMqttClient : IAsyncDisposable
     // How long the extra connection of AttachInputsAsync stays open. The game took input again within 0.2 s of it
     // (measured 2026-12-28, INT6).
     private static readonly TimeSpan AttachTime = TimeSpan.FromMilliseconds(300);
+
+    // How long the broker may take to answer the subscription; without one no message ever arrives.
+    private static readonly TimeSpan SubscribeTimeout = TimeSpan.FromSeconds(2);
 
     private readonly SimRailMqttOptions options;
     private readonly IMqttTransport transport;
@@ -57,18 +62,24 @@ public sealed class SimRailMqttClient : IAsyncDisposable
     private string? designation;
     private string? trainsetName;
     private bool catalogHasInputs;
-    private bool catalogRetryPending;
+    private CancellationTokenSource? catalogLoopOf; // the lifetime a catalog loop runs for
     private DateTimeOffset lastCatalogRequest;
     private bool reassertEmergency;
     private bool inputsDetached;
     private bool attachingInputs;
     private DateTimeOffset lastAttach;
     private CancellationTokenSource? recoveryCts;
+    private Task? recovery;
     private CancellationTokenSource? lifetime;
+    private Task? starting;
     private Task? reconnectLoop;
     private Task? controlLoop;
     private PeriodicTimer? controlTimer;
     private bool disposed;
+
+    // Snapshots whose events are still to be raised, oldest first. Guarded by gate.
+    private readonly Queue<Snapshot> unraised = new();
+    private bool raising;
 
     private TrainState current = TrainState.Disconnected;
     private int controlTicks;
@@ -135,57 +146,83 @@ public sealed class SimRailMqttClient : IAsyncDisposable
     /// Makes one connection attempt, then starts the background reconnect and control loops.
     /// <paramref name="ct"/> cancels only the start-up; the loops run until <see cref="StopAsync"/> or dispose.
     /// An unreachable broker is normal (no session running) and is not an error.
+    /// Returns without a connection when <see cref="StopAsync"/> is called meanwhile.
     /// </summary>
     public async Task StartAsync(CancellationToken ct)
     {
-        CancellationToken token;
+        CancellationTokenSource run;
+        var connecting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if (lifetime is not null) throw new InvalidOperationException("already started");
-            lifetime = new CancellationTokenSource();
-            token = lifetime.Token;
+            lifetime = run = new CancellationTokenSource();
             controlTimer = new PeriodicTimer(options.ControlInterval, time);
+            starting = connecting.Task;
         }
 
         try
         {
-            await TryConnectOnceAsync(ct).ConfigureAwait(false);
+            using var startup = CancellationTokenSource.CreateLinkedTokenSource(ct, run.Token);
+            await TryConnectOnceAsync(startup.Token).ConfigureAwait(false);
+            lock (gate)
+            {
+                if (lifetime == run)
+                {
+                    reconnectLoop = ReconnectLoopAsync(run.Token);
+                    controlLoop = ControlLoopAsync(controlTimer!, run.Token);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (run.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            // Stopped meanwhile: StopAsync waits for this start and then disconnects.
         }
         catch (Exception)
         {
-            await StopAsync().ConfigureAwait(false);
+            connecting.SetResult();
+            await StopRunAsync(run).ConfigureAwait(false);
             throw;
         }
-        lock (gate)
+        finally
         {
-            reconnectLoop = ReconnectLoopAsync(token);
-            controlLoop = ControlLoopAsync(controlTimer!, token);
+            connecting.TrySetResult();
         }
     }
 
-    /// <summary>Stops the loops and disconnects. Does not release the brake on the caller's behalf.</summary>
-    public async Task StopAsync()
+    /// <summary>
+    /// Stops the loops and disconnects. Does not release the brake on the caller's behalf: an emergency brake release
+    /// that is still running ends with the brake applied again. Waits for work in progress, so an event handler may
+    /// await it but must not block on it.
+    /// </summary>
+    public Task StopAsync()
     {
-        CancellationTokenSource? cts;
-        Task? loops1, loops2;
+        CancellationTokenSource? run;
+        lock (gate) run = lifetime;
+        return run is null ? Task.CompletedTask : StopRunAsync(run);
+    }
+
+    private async Task StopRunAsync(CancellationTokenSource run)
+    {
+        Task?[] work;
         PeriodicTimer? timer;
         lock (gate)
         {
-            cts = lifetime;
+            if (lifetime != run) return;
             lifetime = null;
-            loops1 = reconnectLoop;
-            loops2 = controlLoop;
+            // The recovery too: it has to let go of a held button and put the brake back while the link is still up.
+            work = [starting, reconnectLoop, controlLoop, recovery];
             timer = controlTimer;
+            starting = null;
             reconnectLoop = null;
             controlLoop = null;
+            recovery = null;
             controlTimer = null;
         }
-        if (cts is null) return;
 
-        await cts.CancelAsync().ConfigureAwait(false);
+        await run.CancelAsync().ConfigureAwait(false);
         timer?.Dispose();
-        foreach (var t in new[] { loops1, loops2 })
+        foreach (var t in work)
         {
             if (t is null) continue;
             try { await t.ConfigureAwait(false); }
@@ -194,7 +231,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
         try { await transport.DisconnectAsync(CancellationToken.None).ConfigureAwait(false); }
         catch (Exception) { /* already gone */ }
         OnLinkLost();
-        cts.Dispose();
+        run.Dispose();
     }
 
     /// <summary>Releases control if engaged and connected, then stops and disposes the transport.</summary>
@@ -235,7 +272,9 @@ public sealed class SimRailMqttClient : IAsyncDisposable
             }
             try
             {
-                if (transport.IsConnected) continue;
+                bool up;
+                lock (gate) up = linkUp;
+                if (up && transport.IsConnected) continue;
                 OnLinkLost(); // in case the transport dropped without raising Disconnected
                 await TryConnectOnceAsync(ct).ConfigureAwait(false);
             }
@@ -267,32 +306,38 @@ public sealed class SimRailMqttClient : IAsyncDisposable
         }
         if (!ok) return;
 
-        Snapshot snap;
         lock (gate)
         {
             linkUp = true;
             epoch++;
             connection = ConnectionState.Connecting;
-            snap = RebuildLocked();
+            RebuildLocked();
         }
-        Raise(snap);
+        Raise();
 
         try
         {
-            await transport.SubscribeAsync("#", CancellationToken.None).ConfigureAwait(false);
+            using var timeout = new CancellationTokenSource(SubscribeTimeout, time);
+            using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
+            await transport.SubscribeAsync("#", either.Token).ConfigureAwait(false);
         }
         catch (Exception)
         {
-            return; // the link dropped; the reconnect loop retries
+            // The link dropped, or it is useless without a subscription: give it up, the reconnect loop makes a new one.
+            try { await transport.DisconnectAsync(CancellationToken.None).ConfigureAwait(false); }
+            catch (Exception) { /* already gone */ }
+            OnLinkLost();
+            ct.ThrowIfCancellationRequested();
+            return;
         }
 
         lock (gate)
         {
             if (!linkUp) return;
             if (connection == ConnectionState.Connecting) connection = ConnectionState.Connected;
-            snap = RebuildLocked();
+            RebuildLocked();
         }
-        Raise(snap);
+        Raise();
         await RequestCatalogAsync().ConfigureAwait(false);
     }
 
@@ -305,7 +350,6 @@ public sealed class SimRailMqttClient : IAsyncDisposable
     /// <summary>Link lost: cancel recovery, forget everything, no writes. Idempotent.</summary>
     private void OnLinkLost()
     {
-        Snapshot snap;
         lock (gate)
         {
             if (!linkUp) return;
@@ -313,9 +357,9 @@ public sealed class SimRailMqttClient : IAsyncDisposable
             ForgetVehicleLocked();
             store.Clear();
             connection = ConnectionState.Disconnected;
-            snap = RebuildLocked();
+            RebuildLocked();
         }
-        Raise(snap);
+        Raise();
     }
 
     /// <summary>Drops the vehicle: no writes, emergency back to Off, distance and stop target reset.</summary>
@@ -336,21 +380,17 @@ public sealed class SimRailMqttClient : IAsyncDisposable
         inputsDetached = false;
     }
 
+    /// <summary>
+    /// Another vehicle, or none (the catalog lost its inputs) although the connection stays. Everything known about the
+    /// old one is dropped. The game pushes the new one's trainset/* right after its name and designation, and the
+    /// catalog requested next has the rest.
+    /// </summary>
     private void VehicleChangedLocked()
     {
         ForgetVehicleLocked();
         store.RemovePrefix("physics_");
-        connection = ConnectionState.Connected;
-    }
-
-    /// <summary>
-    /// The catalog lost its inputs: the vehicle is gone although the connection stays. Everything known about it is
-    /// dropped, including trainset/*: the next vehicle's unchanged values are not pushed again.
-    /// </summary>
-    private void VehicleUnloadedLocked()
-    {
-        VehicleChangedLocked();
         store.RemovePrefix("trainset/");
+        connection = ConnectionState.Connected;
     }
 
     private void SelectProfileLocked(ResolvedProfile resolved)
@@ -376,17 +416,18 @@ public sealed class SimRailMqttClient : IAsyncDisposable
         ScheduleCatalogRetry();
     }
 
-    /// <summary>Starts the catalog loop unless one is running (at most one per client).</summary>
+    /// <summary>Starts the catalog loop unless one is running since the last start (an older one is about to end).</summary>
     private void ScheduleCatalogRetry()
     {
+        CancellationTokenSource run;
         CancellationToken token;
         lock (gate)
         {
-            if (catalogRetryPending || lifetime is null || !linkUp) return;
-            catalogRetryPending = true;
-            token = lifetime.Token;
+            if (lifetime is null || catalogLoopOf == lifetime || !linkUp) return;
+            catalogLoopOf = run = lifetime;
+            token = run.Token;
         }
-        _ = CatalogRetryLoopAsync(token);
+        _ = CatalogRetryLoopAsync(run, token);
     }
 
     /// <summary>
@@ -395,7 +436,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
     /// CatalogPollInterval, to notice that the vehicle was unloaded; while the game takes no input although its AI
     /// driver is off, every CatalogRetryInterval again.
     /// </summary>
-    private async Task CatalogRetryLoopAsync(CancellationToken token)
+    private async Task CatalogRetryLoopAsync(CancellationTokenSource run, CancellationToken token)
     {
         try
         {
@@ -406,7 +447,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
                 {
                     if (!linkUp)
                     {
-                        catalogRetryPending = false;
+                        if (catalogLoopOf == run) catalogLoopOf = null;
                         return;
                     }
                     var now = time.GetUtcNow();
@@ -427,7 +468,10 @@ public sealed class SimRailMqttClient : IAsyncDisposable
         catch (Exception)
         {
             // Cancelled (stop/dispose) or an unexpected fault: never surface as an unobserved task exception.
-            lock (gate) catalogRetryPending = false;
+            lock (gate)
+            {
+                if (catalogLoopOf == run) catalogLoopOf = null;
+            }
         }
     }
 
@@ -451,7 +495,6 @@ public sealed class SimRailMqttClient : IAsyncDisposable
             var now = time.GetUtcNow();
             var requestCatalog = false;
             var reassert = false;
-            Snapshot snap;
             lock (gate)
             {
                 if (!linkUp) return;
@@ -461,9 +504,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
                 var aiDroveBefore = IsAiDrivingLocked();
                 store.SetPushed(topic, v, now);
                 var aiDrives = IsAiDrivingLocked();
-                // The AI driver took over: the demands from before must not come back on their own once it is switched
-                // off. Engaging again drops them without writing anything; a latched emergency brake stays.
-                if (aiDrives == true && aiDroveBefore != true && arbiter is { IsEngaged: true } a) a.Engage();
+                if (aiDrives == true && aiDroveBefore != true) arbiter?.AiTookOver();
                 // It was switched off: the handles are where it left them. Find out at once where that is, and whether
                 // the game takes our input.
                 if (aiDrives == false && aiDroveBefore == true)
@@ -474,9 +515,9 @@ public sealed class SimRailMqttClient : IAsyncDisposable
                 FeedDistanceLocked(topic, v, now);
                 reassert = reassertEmergency;
                 reassertEmergency = false;
-                snap = RebuildLocked();
+                RebuildLocked();
             }
-            Raise(snap);
+            Raise();
             // Not awaited: the receive path must never wait for the send lock.
             if (reassert) _ = ReassertEmergencyAsync();
             if (requestCatalog) await RequestCatalogAsync().ConfigureAwait(false);
@@ -538,7 +579,6 @@ public sealed class SimRailMqttClient : IAsyncDisposable
             // A new vehicle: the designation we saw belongs to the previous one. Forget it and let the re-requested
             // catalog pick by prefix; a designation pushed afterwards still applies.
             VehicleChangedLocked();
-            store.RemovePrefix(ReadingKeys.VehicleDesignationTopic);
             trainsetName = name;
             return true;
         }
@@ -554,7 +594,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
     /// </summary>
     private bool SwapProfileLocked(ResolvedProfile resolved)
     {
-        var latched = arbiter is { } old && old.Emergency != EmergencyBrakeState.Off;
+        var emergency = arbiter?.Emergency ?? EmergencyBrakeState.Off;
         epoch++;
         recoveryCts?.Cancel();
         recoveryCts = null;
@@ -562,7 +602,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
         distance?.Reset();
         stopTarget.Cancel();
         SelectProfileLocked(resolved);
-        return latched && arbiter!.EmergencyOn().Item1 == ControlResult.Ok;
+        return arbiter!.CarryEmergency(emergency);
     }
 
     /// <summary>
@@ -577,12 +617,7 @@ public sealed class SimRailMqttClient : IAsyncDisposable
             try
             {
                 // Skip if the EB was released (or the link/vehicle changed) before we got the lock.
-                if (TryContext(out var a, out _, out var e)
-                    && a.Emergency is EmergencyBrakeState.Active or EmergencyBrakeState.RecoveryFailed)
-                {
-                    var (_, writes) = a.EmergencyOn();
-                    await PublishAllAsync(writes, e).ConfigureAwait(false);
-                }
+                if (TryContext(out var a, out _, out var e)) await PublishAllAsync(a.EmergencyWrites(), e).ConfigureAwait(false);
             }
             finally
             {
@@ -613,13 +648,12 @@ public sealed class SimRailMqttClient : IAsyncDisposable
         bool retry;
         var reassert = false;
         CancellationToken? attach = null;
-        Snapshot snap;
         lock (gate)
         {
             if (!linkUp) return Task.CompletedTask;
             retry = catalog is null || !catalog.HasInputs;
             // Only after this vehicle showed inputs: right after a designation the catalog may not have them yet.
-            if (catalog is { HasInputs: false } && catalogHasInputs) VehicleUnloadedLocked();
+            if (catalog is { HasInputs: false } && catalogHasInputs) VehicleChangedLocked();
             if (!retry) reassert = UpdateInputsDetachedLocked(catalog!);
             if (catalog is not null) store.MergeCatalog(catalog, now);
             if (!retry)
@@ -634,9 +668,9 @@ public sealed class SimRailMqttClient : IAsyncDisposable
                 if (profile is not null) connection = ConnectionState.Ready;
                 attach = BeginAttachLocked(now);
             }
-            snap = RebuildLocked();
+            RebuildLocked();
         }
-        Raise(snap);
+        Raise();
         if (retry) ScheduleCatalogRetry();
         // Not awaited: the receive path must never wait for the send lock or for another connection.
         if (reassert) _ = ReassertEmergencyAsync();
@@ -710,7 +744,8 @@ public sealed class SimRailMqttClient : IAsyncDisposable
 
     private readonly record struct Snapshot(TrainState New, TrainState Old);
 
-    private Snapshot RebuildLocked()
+    /// <summary>Makes the new snapshot current. The caller calls <see cref="Raise"/> once it has left the lock.</summary>
+    private void RebuildLocked()
     {
         TrainState state;
         if (!linkUp)
@@ -733,21 +768,33 @@ public sealed class SimRailMqttClient : IAsyncDisposable
             };
             state = TrainStateBuilder.Build(store, profile, designation, connection, carry);
         }
-        var old = Interlocked.Exchange(ref current, state);
-        return new Snapshot(state, old);
+        unraised.Enqueue(new Snapshot(state, Interlocked.Exchange(ref current, state)));
     }
 
     private void RebuildAndRaise()
     {
-        Snapshot snap;
-        lock (gate) snap = RebuildLocked();
-        Raise(snap);
+        lock (gate) RebuildLocked();
+        Raise();
     }
 
-    private void Raise(Snapshot snap)
+    /// <summary>
+    /// Raises the events of all snapshots not raised yet. When another thread is already at it (or this one, from a
+    /// handler), that one raises them: handlers never see an older state after a newer one.
+    /// </summary>
+    private void Raise()
     {
-        if (snap.New.Connection != snap.Old.Connection) Invoke(ConnectionChanged, snap.New.Connection);
-        Invoke(StateChanged, snap.New);
+        while (true)
+        {
+            Snapshot snap;
+            lock (gate)
+            {
+                if (raising || !unraised.TryDequeue(out snap)) return;
+                raising = true;
+            }
+            if (snap.New.Connection != snap.Old.Connection) Invoke(ConnectionChanged, snap.New.Connection);
+            Invoke(StateChanged, snap.New);
+            lock (gate) raising = false;
+        }
     }
 
     private void Invoke<T>(EventHandler<T>? handler, T arg)
@@ -793,17 +840,19 @@ public sealed class SimRailMqttClient : IAsyncDisposable
             ControlArbiter? a;
             int e;
             double? speedKmh;
+            bool aiDrives;
             lock (gate)
             {
                 a = linkUp ? arbiter : null;
                 e = epoch;
                 speedKmh = current.SpeedKmh?.Value;
+                aiDrives = IsAiDrivingLocked() == true;
             }
             if (a is not null)
             {
                 // A regulator key press (value after a release to 0) differs from the last written value, so the
                 // dedupe below never swallows a re-press.
-                foreach (var w in a.Compute(speedKmh))
+                foreach (var w in a.Compute(speedKmh, aiDrives))
                 {
                     if (store.Get(w.Topic) is { Source: RawSource.Written } last && Exact.Same(last.Value.Number, w.Value)) continue;
                     await PublishControlAsync(w.Topic, w.Value, e).ConfigureAwait(false);
@@ -1009,7 +1058,11 @@ public sealed class SimRailMqttClient : IAsyncDisposable
             sendLock.Release();
         }
         // Start the runner before raising events: an EB requested by a handler then cancels this very recovery.
-        if (cts is not null) _ = RunRecoveryAsync(a, p, e, cts);
+        if (cts is not null)
+        {
+            var run = RunRecoveryAsync(a, p, e, cts);
+            lock (gate) recovery = run;
+        }
         RebuildAndRaise();
         return result;
     }
@@ -1027,8 +1080,9 @@ public sealed class SimRailMqttClient : IAsyncDisposable
                 bool current;
                 lock (gate)
                 {
+                    // Not when another release took over since: Recovering is then its state, not ours.
+                    current = linkUp && epoch == e && recoveryCts == cts;
                     if (recoveryCts == cts) recoveryCts = null;
-                    current = linkUp && epoch == e;
                 }
                 // A stale completion (re-latched EB, vehicle change, link loss) is ignored by the arbiter or the epoch check.
                 // A failed recovery returns the EB writes: a step may already have moved the EB handle off EB.
@@ -1169,25 +1223,23 @@ public sealed class SimRailMqttClient : IAsyncDisposable
     {
         if (!double.IsFinite(meters) || meters < 0)
             throw new ArgumentOutOfRangeException(nameof(meters), meters, "stop distance must be a finite, non-negative number");
-        Snapshot snap;
         lock (gate)
         {
             if (distance?.GetDistance(time.GetUtcNow()) is not { } now)
                 throw new InvalidOperationException("travelled distance is unknown (no speed or odometer received yet)");
             stopTarget.Arm(meters, now.Value);
-            snap = RebuildLocked();
+            RebuildLocked();
         }
-        Raise(snap);
+        Raise();
     }
 
     internal void CancelStopTarget()
     {
-        Snapshot snap;
         lock (gate)
         {
             stopTarget.Cancel();
-            snap = RebuildLocked();
+            RebuildLocked();
         }
-        Raise(snap);
+        Raise();
     }
 }

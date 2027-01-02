@@ -28,6 +28,9 @@ internal sealed class SpeedRegulatorController(SpeedRegulatorDef def)
 
     public bool IsCoasting => _coasting;
 
+    /// <summary>No target, no coasting and no key held: the lever is not ours.</summary>
+    public bool IsIdle => TargetKmh is null && !_coasting && !_pressing;
+
     /// <summary>
     /// Sets the target, rounded down to the nearest setpoint value; clears coast. The validator guarantees the
     /// smallest value is the release value, so a target below every other value becomes "stop" (never rounds up).

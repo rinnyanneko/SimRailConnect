@@ -113,7 +113,7 @@ float? raw = client.Raw.Get("physics_output_163/ed_pressure");  // 逃生門：�
 - **未知就是 `null`**：`TrainState` 的欄位未知時一律是 `null`，不會用 0 之類的值代替。速度還不知道時，使用端應該進入故障狀態。已知的值在斷線或換車之前都視為有效，欄位的時間戳只是「最後一次收到的時間」，不代表過期。斷線時所有欄位標為未知。
 - **`TrainState.Connection`**：`Disconnected`、`Connecting`、`Connected`、`Ready`。`Ready` 表示已連線、已選定車型表（或確定是未知車型），而且拿到一份有 input 的 catalog。它不保證每個欄位都有值。
 - **特殊值已轉換**：號誌沒有目標是 `null`、不限速是 `SignalInfo.IsUnlimited`、速限 0 是 `IsStop`。
-- **控制權**：`SetTractionAsync` / `SetBrakeAsync` 要先 `Engage()`，否則回傳 `ControlResult.NotEngaged`，不會寫入。`ReleaseAsync()` 把牽引寫成 0、制動維持目前力道（不會突然鬆開），然後停止閉迴路。共用手柄（牽引和制動同一支）只有在目前是牽引時才寫回 0，制動中或從沒驅動過就不動它。斷線、換車、重新開始任務、`DisposeAsync` 都等同釋放。重新開始任務時連線不會中斷，遊戲也不會重新推送車型，所以庫在 `Ready` 時每 `SimRailMqttOptions.CatalogPollInterval`（預設 5 秒）查一次 catalog（唯讀），發現車不見了就清掉狀態。呼叫 `Engage()` 會清掉之前的需求，不要拿它當 keepalive。
+- **控制權**：`SetTractionAsync` / `SetBrakeAsync` 要先 `Engage()`，否則回傳 `ControlResult.NotEngaged`，不會寫入。`ReleaseAsync()` 把牽引寫成 0、制動維持目前力道（不會突然鬆開），然後停止閉迴路。共用手柄（牽引和制動同一支）只有在目前是牽引時才寫回 0；制動中不會鬆開（Elf 這種階梯式手柄寫成「保持」，其他的不動），從沒驅動過就不動它。斷線、換車、重新開始任務、`DisposeAsync` 都等同釋放。重新開始任務時連線不會中斷，遊戲也不會重新推送車型，所以庫在 `Ready` 時每 `SimRailMqttOptions.CatalogPollInterval`（預設 5 秒）查一次 catalog（唯讀），發現車不見了就清掉狀態。呼叫 `Engage()` 會清掉之前的需求，不要拿它當 keepalive。
 - **牽引和制動互相獨立**：制動需求優先，牽引需求會被記住。`SetBrakeAsync(0)` 之後，之前的牽引需求會繼續，要保持停車請先 `SetTractionAsync(0)`。反過來，`SetTractionAsync` 不會替你緩解制動閥，起步前要呼叫 `SetBrakeAsync(0)`（剛載入的列車通常是制動狀態）。
 - **最後一個動作算數**：遊戲不會推送玩家手動操作的手柄位置，庫也不會重送沒有改變的需求，所以手動移動手柄後會停在那裡，直到需求改變。
 - **`ControlResult.NotConnected` 也表示「還沒辨識出車輛，稍後重試」**：除了沒有連線之外，連上 broker 之後（或換車之後）在選定車型表之前，所有控制指令都回傳 `NotConnected`，包括緊急制動。使用端要準備重試。
@@ -151,11 +151,11 @@ float? raw = client.Raw.Get("physics_output_163/ed_pressure");  // 逃生門：�
   - `Engage()` 會清掉目標，但**不會停下調速器**：之後不再寫撥桿，撥桿留在原來的位置，車上調速器照舊運作。要停下請用 `SetSpeedTargetAsync(0)` 或 `ReleaseAsync()`。
   - `TrainState.SpeedRegulator` 在目前車型表有調速器時不是 `null`（快照裡的能力判斷）：`TargetKmh` 是取整後的目標（沒有目標是 `null`）、`IsCoasting` 是否要求滑行、`Active` 是車上調速器回報的開關狀態（讀值非 0 = `true`，還沒收到是 `null`）。
 - **未對照到的指令**：回傳 `Unsupported`，不會默默不做。
-- **釋放與關閉**：`StopAsync` 和 `DisposeAsync` 不會替使用端把制動放掉。
+- **釋放與關閉**：`StopAsync` 和 `DisposeAsync` 不會替使用端把制動放掉；EB 解除到一半時停止，會放開按住的按鈕並把 EB 寫回去。`StopAsync` 會等進行中的工作結束，所以在事件裡可以 `await` 它，但不要用 `.Wait()` 卡住。
 
 ### 執行緒注意事項
 
-`StateChanged` 和 `ConnectionChanged` 在背景執行緒觸發（MQTTnet 的接收執行緒，或庫自己的計時器），不是你的主執行緒。Godot 這類 UI／遊戲引擎要自己切回主執行緒：
+`StateChanged` 和 `ConnectionChanged` 在背景執行緒觸發（MQTTnet 的接收執行緒，或庫自己的計時器），不是你的主執行緒。事件依狀態的先後一個一個觸發，所以處理函式要快點返回，不然後面的事件都會等它。Godot 這類 UI／遊戲引擎要自己切回主執行緒：
 
 ```csharp
 client.StateChanged += (_, state) => CallDeferred(nameof(ApplyState));
@@ -198,7 +198,8 @@ public override void _Process(double delta)
 
 - **遊戲的 AI 駕駛開著時，所有控制都沒有作用，包括緊急制動**（實測 2026-12-28，多人伺服器 INT6，EN98A-004）：庫這時仍回傳 `Ok`，因為 MQTT 不會回報寫入有沒有被採用，請看 `TrainState.IsBotDriving`。關掉 AI 之後：
   - AI 駕駛中只要有任何用戶端寫入，遊戲就不再接受任何 MQTT 輸入，關掉 AI 也不會自己恢復，要等到有新的用戶端連上。庫發現這個狀態時，會另外開一條約 0.3 秒的連線（Client ID 是原本的加上 `-attach`，不訂閱也不發布），實測在關掉 AI 後 0.2～0.35 秒恢復。
-  - AI 接手前的牽引和制動需求會清掉，不會在 AI 關掉後自己回來；控制權保留。
+  - AI 駕駛中閉迴路會暫停，庫不會自己寫入。只有緊急制動、`ReleaseAsync()` 和按鈕類指令（方向、門、EB 解除程序）會照樣立刻寫入。
+  - AI 接手前的需求（牽引、制動、調速器目標）和進行中的緩解會清掉，不會在 AI 關掉後自己回來；控制權保留。
   - AI 駕駛中才設定的需求，以及還鎖定著的 EB（包括 `RecoveryFailed`），會在 AI 關掉後寫入。不要的話，先呼叫 `ReleaseAsync()`，EB 則呼叫 `EmergencyBrakeAsync(false)`。
 - **Ty2 不支援常用制動**：遊戲沒有推送它的任何壓力，制動閥又只有「一直排風」和「保持」，無法調節，所以 `SetBrakeAsync` 回傳 `Unsupported`。牽引和 EB 可用；EB 解除用固定時間（10 秒，單機車頭實測），長編組要更久。
 - **ED250、Impuls、Dragon 2 要由司機先啟動 ETCS**：在車上的 ETCS 螢幕完成司機代號、級別、列車資料、車次和啟動。沒有啟動的話，車動幾公尺就會觸發防溜制動，庫無法解除。

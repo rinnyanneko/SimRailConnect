@@ -356,9 +356,97 @@ public class SimRailMqttClientTests
         Assert.Equal(ConnectionState.Disconnected, client.Current.Connection);
 
         transport.Connectable = true;
-        time.Advance(TimeSpan.FromSeconds(1));
-        await WaitUntil(() => client.Current.Connection == ConnectionState.Ready);
+        await AdvanceUntil(() => client.Current.Connection == ConnectionState.Ready);
         Assert.Equal(2, transport.Subscriptions.Count(s => s == "#"));
+    }
+
+    [Fact]
+    public async Task SubscribeFails_LinkIsDroppedAndRetried()
+    {
+        ReplyCatalog(_ => TestInputs);
+        var failures = 0;
+        transport.SubscribeStep = _ => Interlocked.Increment(ref failures) == 1
+            ? throw new InvalidOperationException("no answer")
+            : Task.CompletedTask;
+        await using var client = NewClient();
+        await client.StartAsync(CancellationToken.None);
+        Assert.Equal(ConnectionState.Disconnected, client.Current.Connection);
+        Assert.False(transport.IsConnected);
+
+        await AdvanceUntil(() => client.Current.Connection == ConnectionState.Ready);
+    }
+
+    [Fact]
+    public async Task SubscribeNeverAnswered_IsGivenUpAndRetried()
+    {
+        ReplyCatalog(_ => TestInputs);
+        var calls = 0;
+        transport.SubscribeStep = ct => Interlocked.Increment(ref calls) == 1
+            ? Task.Delay(Timeout.InfiniteTimeSpan, ct)
+            : Task.CompletedTask;
+        await using var client = NewClient();
+        var start = client.StartAsync(CancellationToken.None);
+
+        await AdvanceUntil(() => start.IsCompleted);
+        await start;
+        await AdvanceUntil(() => client.Current.Connection == ConnectionState.Ready);
+    }
+
+    [Fact]
+    public async Task StopAsync_WhileStarting_LeavesNothingConnected()
+    {
+        ReplyCatalog(_ => TestInputs);
+        var connecting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.ConnectStep = () => connecting.Task;
+        await using var client = NewClient();
+        var start = client.StartAsync(CancellationToken.None);
+
+        var stop = client.StopAsync();
+        connecting.SetResult();
+        await start;
+        await stop;
+
+        Assert.False(transport.IsConnected);
+        Assert.Equal(ConnectionState.Disconnected, client.Current.Connection);
+
+        // It can be started again, with a working control loop.
+        transport.ConnectStep = null;
+        await client.StartAsync(CancellationToken.None);
+        Assert.Equal(ConnectionState.Ready, client.Current.Connection);
+        await TickAsync(client);
+    }
+
+    [Fact]
+    public async Task StopThenStart_CatalogIsStillRetried()
+    {
+        ReplyCatalog(_ => []);
+        await using var client = NewClient();
+        await client.StartAsync(CancellationToken.None);
+        // The catalog loop is busy with a slow request while the client is stopped and started.
+        var slow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waiting = 0;
+        transport.PublishStep = (topic, _) =>
+            topic == "request_topics" && Interlocked.Exchange(ref waiting, 1) == 0 ? slow.Task : Task.CompletedTask;
+        await AdvanceUntil(() => Volatile.Read(ref waiting) == 1);
+
+        await client.StopAsync();
+        await client.StartAsync(CancellationToken.None);
+        slow.SetResult();
+        await Task.Delay(50);
+        var before = Requests;
+
+        await AdvanceUntil(() => Requests > before);
+    }
+
+    /// <summary>Steps the clock until the condition holds.</summary>
+    private async Task AdvanceUntil(Func<bool> condition)
+    {
+        for (var i = 0; i < 200 && !condition(); i++)
+        {
+            time.Advance(TimeSpan.FromMilliseconds(100));
+            await Task.Delay(5);
+        }
+        Assert.True(condition(), "condition not met within 20 s on the fake clock");
     }
 
     [Fact]
@@ -398,6 +486,23 @@ public class SimRailMqttClientTests
         await TickAsync(client, 3);
         Assert.Equal(before, transport.Published.Count(p => p.Topic.StartsWith("physics_", StringComparison.Ordinal)));
         Assert.Equal(ControlResult.NotEngaged, await client.Controls.SetTractionAsync(0.5));
+    }
+
+    [Theory]
+    [InlineData(Designation, "TEST1")]
+    [InlineData("trainset/name", "second")]
+    public async Task VehicleChange_ForgetsTheTrainsetValues(string topic, string value)
+    {
+        await using var client = await ReadyAsync("TESTC");
+        await transport.DeliverAsync("trainset/name", Str("first"));
+        await transport.DeliverAsync("trainset/next_signal_distance", Num(321));
+        Assert.Equal(321, client.Current.NextSignal?.DistanceMeters);
+
+        await transport.DeliverAsync(topic, Str(value));
+
+        Assert.Null(client.Raw.Get("trainset/next_signal_distance"));
+        Assert.Null(client.Current.NextSignal);
+        Assert.Equal(50000, client.Current.MassKg?.Value); // from the catalog requested after the change
     }
 
     [Fact]
@@ -798,6 +903,47 @@ public class SimRailMqttClientTests
         Assert.Equal(before, transport.Published.Count);
     }
 
+    // The first recovery is still writing when it is cancelled and a second one starts.
+    [Fact]
+    public async Task CancelledRecovery_DoesNotFailTheNextOne()
+    {
+        await using var client = await RecoveringAsync();
+        var failed = false;
+        client.StateChanged += (_, s) => failed |= s.Emergency == EmergencyBrakeState.RecoveryFailed;
+        var slow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waiting = 0;
+        transport.PublishStep = (topic, payload) =>
+            topic == UnlockButton && BinaryPrimitives.ReadSingleLittleEndian(payload.Span) == 0
+                && Interlocked.Exchange(ref waiting, 1) == 0
+                ? slow.Task
+                : Task.CompletedTask;
+
+        var on = client.Controls.EmergencyBrakeAsync(true);
+        await WaitUntil(() => Volatile.Read(ref waiting) == 1);
+        var off = client.Controls.EmergencyBrakeAsync(false);
+        slow.SetResult();
+        Assert.Equal(ControlResult.Ok, await on);
+        Assert.Equal(ControlResult.Ok, await off);
+        await WaitUntil(() => ValuesOf(UnlockButton).Count(v => v == 1) == 2); // pressed again by the second one
+        await transport.DeliverAsync(LockedLamp, Num(0));
+
+        await AdvanceUntil(() => client.Current.Emergency == EmergencyBrakeState.Off);
+        Assert.False(failed);
+    }
+
+    [Fact]
+    public async Task StopAsync_DuringRecovery_LetsGoOfTheButtonAndKeepsTheEmergencyBrake()
+    {
+        await using var client = await RecoveringAsync();
+        transport.PublishStep = (_, _) => Task.Delay(30); // slower than the disconnect
+
+        await client.StopAsync();
+
+        Assert.Equal(0f, ValuesOf(UnlockButton).Last());
+        Assert.Equal(5f, ValuesOf(MainBrake).Last());
+        Assert.False(transport.IsConnected);
+    }
+
     [Fact]
     public async Task EmergencyOn_FromHandlerWhileRecoveryStarts_Wins()
     {
@@ -977,6 +1123,32 @@ public class SimRailMqttClientTests
 
         Assert.Equal(20, client.Current.SpeedKmh?.Value);
         Assert.Equal(ConnectionState.Ready, client.Current.Connection);
+    }
+
+    // The last event a handler sees has to be the latest state, also when two threads change it.
+    [Fact]
+    public async Task Events_ArriveInOrder_WhenAHandlerIsSlow()
+    {
+        await using var client = await ReadyAsync("TESTC");
+        using var busy = new ManualResetEventSlim();
+        using var go = new ManualResetEventSlim();
+        var seen = new List<double?>();
+        client.StateChanged += (_, s) =>
+        {
+            if (s.SpeedKmh?.Value is not 10) return;
+            busy.Set();
+            go.Wait(5000);
+        };
+        client.StateChanged += (_, s) => { lock (seen) seen.Add(s.SpeedKmh?.Value); };
+
+        var slow = Task.Run(() => transport.DeliverAsync(Speed, Num(10)));
+        Assert.True(busy.Wait(5000));
+        await transport.DeliverAsync(Speed, Num(20));
+        go.Set();
+        await slow;
+
+        Assert.Equal(new double?[] { 10, 20 }, seen);
+        Assert.Equal(20, client.Current.SpeedKmh?.Value);
     }
 
     [Fact]
@@ -1394,5 +1566,81 @@ public class SimRailMqttClientTests
         await AdvanceAsync(TimeSpan.FromSeconds(6));
 
         Assert.Equal(new[] { 5f }, ValuesOf(MainBrake).Skip(before));
+        Assert.Equal(EmergencyBrakeState.RecoveryFailed, client.Current.Emergency); // still for the user to retry
+    }
+
+    [Fact]
+    public async Task ProfileSwap_KeepsAFailedRecovery()
+    {
+        ReplyCatalog(_ => ["physics_input_testshared/main_brake", Traction, MainBrake]);
+        await using var client = NewClient();
+        await client.StartAsync(CancellationToken.None);
+        await client.Controls.EmergencyBrakeAsync(true);
+        await transport.DeliverAsync(PipePressure, Num(5));
+        await client.Controls.EmergencyBrakeAsync(false);
+        await AdvanceUntil(() => client.Current.Emergency == EmergencyBrakeState.RecoveryFailed);
+
+        await transport.DeliverAsync(Designation, Str("TESTC"));
+
+        Assert.Equal("test-client", client.Current.ProfileId);
+        await WaitUntil(() => ValuesOf(MainBrake).Last() == 8f); // the new profile's EB
+        await TickAsync(client);
+        Assert.Equal(EmergencyBrakeState.RecoveryFailed, client.Current.Emergency);
+    }
+
+    // Any write while the AI drives makes the game take no input at all.
+    [Fact]
+    public async Task AiTakesOver_WhileAKeyIsHeld_ItIsLetGoAfterwards()
+    {
+        await using var client = await RegulatorPressedAsync();
+        var before = InputWrites;
+
+        await transport.DeliverAsync(BotDriving, Num(1));
+        await TickAsync(client, 20);
+        Assert.Equal(before, InputWrites);
+
+        await transport.DeliverAsync(BotDriving, Num(0));
+        await TickAsync(client, 2);
+        Assert.Equal(0f, ValuesOf(RegSetpoint).Last());
+        Assert.Equal(before + 1, InputWrites); // and nothing else: the target is gone
+    }
+
+    // The brake the AI applied must not come off because we were releasing one before.
+    [Fact]
+    public async Task AiTakesOver_WhileABrakeIsReleasing_ItIsNotReleasedFurther()
+    {
+        await using var client = await ReadyRegAsync();
+        const string brake = "physics_input_reg/main_brake";
+        var cylinder = client.ActiveProfile!.Commands.Brake[0].Mapping is Profiles.SteppedMapping s ? s.Feedback[0].Topic : "";
+        await transport.DeliverAsync(cylinder, Num(3));
+        client.Controls.Engage();
+        await client.Controls.SetBrakeAsync(0);
+        await TickAsync(client);
+        Assert.Equal(3f, ValuesOf(brake).Last()); // releasing
+        var before = InputWrites;
+
+        await transport.DeliverAsync(BotDriving, Num(1));
+        await TickAsync(client, 5);
+        await transport.DeliverAsync(BotDriving, Num(0));
+        await TickAsync(client, 5);
+
+        Assert.Equal(before, InputWrites);
+        Assert.True(client.Current.IsEngaged);
+    }
+
+    [Fact]
+    public async Task AiDriving_DemandIsWrittenOnlyAfterwards()
+    {
+        await using var client = await ReadyWithAiAsync();
+        client.Controls.Engage();
+        await AiDrivesAsync(true, written: false);
+        Assert.Equal(ControlResult.Ok, await client.Controls.SetBrakeAsync(0.5));
+        await TickAsync(client, 3);
+        Assert.Equal(0, InputWrites);
+
+        await AiDrivesAsync(false);
+        await TickAsync(client);
+
+        Assert.Equal(new[] { 0.5f }, ValuesOf(MainBrake));
     }
 }

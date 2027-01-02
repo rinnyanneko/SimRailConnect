@@ -37,22 +37,33 @@ internal sealed class FakeTransport : IMqttTransport
     /// <summary>Called with the client id on every connection attempt; may throw.</summary>
     public Action<string>? Connecting { get; set; }
 
-    public Task<bool> TryConnectAsync(string host, int port, string clientId, CancellationToken ct)
+    /// <summary>Awaited before a connection attempt completes, e.g. to keep it open.</summary>
+    public Func<Task>? ConnectStep { get; set; }
+
+    /// <summary>Awaited before a subscription completes; may throw.</summary>
+    public Func<CancellationToken, Task>? SubscribeStep { get; set; }
+
+    /// <summary>Awaited with topic and payload before a publish is carried out, e.g. to delay it.</summary>
+    public Func<string, ReadOnlyMemory<byte>, Task>? PublishStep { get; set; }
+
+    public async Task<bool> TryConnectAsync(string host, int port, string clientId, CancellationToken ct)
     {
         Connecting?.Invoke(clientId);
+        if (ConnectStep is { } step) await step();
         _isConnected = _connectable;
-        return Task.FromResult(_connectable);
+        return _connectable;
     }
 
-    public Task SubscribeAsync(string filter, CancellationToken ct)
+    public async Task SubscribeAsync(string filter, CancellationToken ct)
     {
         if (!_isConnected) throw new InvalidOperationException("not connected");
+        if (SubscribeStep is { } step) await step(ct);
         lock (_gate) _subscriptions.Add(filter);
-        return Task.CompletedTask;
     }
 
     public async Task PublishAsync(string topic, ReadOnlyMemory<byte> payload, CancellationToken ct)
     {
+        if (PublishStep is { } step) await step(topic, payload);
         if (!_isConnected) throw new InvalidOperationException("not connected");
         if (_failPublish) throw new InvalidOperationException("publish failed");
         lock (_gate) _published.Add((topic, payload.ToArray()));

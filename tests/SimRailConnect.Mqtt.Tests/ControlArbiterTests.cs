@@ -700,6 +700,32 @@ public class ControlArbiterTests
         Assert.Null(a.SpeedTargetKmh);
     }
 
+    // An explicit release is allowed without an EB before it (e.g. after a reconnect).
+    [Fact]
+    public void Regulator_EmergencyReleaseFromOff_StopsAndDropsTheTarget()
+    {
+        var a = CreateTimed("valid/regulator.json");
+        a.Engage();
+        a.SetSpeedTarget(60);
+        Assert.Contains(new PendingWrite(RegSetpoint, 60f), a.Compute(0));
+
+        Assert.Equal(ControlResult.Ok, a.BeginEmergencyRelease());
+        var w = a.CompleteEmergencyRelease(recovered: true);
+
+        Assert.Contains(new PendingWrite(RegSetpoint, 0f), w); // the key is still held
+        Assert.Contains(new PendingWrite(RegMode, 0f), w);
+        Assert.Null(a.SpeedTargetKmh);
+        Assert.DoesNotContain(a.Compute(10), x => x.Topic is RegSetpoint or RegMode);
+    }
+
+    [Fact]
+    public void Regulator_EmergencyReleaseFromOff_Unused_LeavesTheLeverAlone()
+    {
+        var a = CreateTimed("valid/regulator.json");
+        a.BeginEmergencyRelease();
+        Assert.DoesNotContain(a.CompleteEmergencyRelease(recovered: true), x => x.Topic is RegSetpoint or RegMode);
+    }
+
     [Fact]
     public void Regulator_RecoveryFailed_WritesStop()
     {
@@ -2044,6 +2070,45 @@ public class ControlArbiterTests
         a.Engage();
         a.SetBrake(0);
         Assert.Equal(3f, ValueOf(a.Compute(), ElfHandle));
+    }
+
+    [Fact]
+    public void SharedSteppedHandle_ReleaseUnderPower_TakesThePowerOff()
+    {
+        values[ElfPower] = 0.2f;
+        values[ElfCylinder] = 0f;
+        var a = CreateBundled("EN76-006");
+        a.Engage();
+        a.SetTraction(0.5);
+        Assert.Equal(5f, ValueOf(a.Compute(), ElfHandle)); // more power
+
+        var (r, w) = a.Release();
+
+        Assert.Equal(ControlResult.Ok, r);
+        Assert.Equal(3f, ValueOf(w, ElfHandle)); // 5 would go on raising it
+        Assert.Empty(a.Compute());
+    }
+
+    [Fact]
+    public void SharedSteppedHandle_ReleaseWhileBraking_HoldsTheBrake()
+    {
+        values[ElfPower] = 0f;
+        values[ElfCylinder] = 0f;
+        var a = CreateBundled("EN76-006");
+        a.Engage();
+        a.SetTraction(0);
+        a.SetBrake(0.4);
+        Assert.Equal(2f, ValueOf(a.Compute(), ElfHandle)); // more brake
+
+        Assert.Equal(3f, ValueOf(a.Release().Item2, ElfHandle)); // 2 would go on to full braking
+    }
+
+    [Fact]
+    public void SharedSteppedHandle_ReleaseWithoutDemands_LeavesTheHandleAlone()
+    {
+        var a = CreateBundled("EN76-006");
+        a.Engage();
+        Assert.Empty(a.Release().Item2);
     }
 
     [Fact]

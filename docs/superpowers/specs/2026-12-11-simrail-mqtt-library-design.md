@@ -305,14 +305,15 @@ v1 原本只收錄 **Impuls** 和 **CD163** 兩種實測過的車型。2026-12-2
 2. 連上後訂閱 `#`。也可以改成只訂閱需要的前綴，由實作決定。開場推送會一次送來全部初始值。
 3. 連上後立刻查一次 `request_topics` `all`。如果 catalog 裡沒有任何 input（車還沒載入），每 2 秒重查，直到有 input 為止。
 4. 選擇車型表：收到 `trainset/vehicle_designation` 就依它選擇；還沒收到時，依 catalog 裡出現的車型專屬 topic 前綴選擇（車型表裡宣告 `topicPrefixes`）。開場時收到 `vehicle_designation` 後，再查一次 catalog，補上 `trainset/*` 和 input 的目前值。
-5. `vehicle_designation` 或 `name` 改變（換車），或斷線重連時：清除車型相關的狀態，重新執行第 3、4 步。
+5. `vehicle_designation` 或 `name` 改變（換車），或斷線重連時：清除車型相關的狀態（包括 `physics_*` 和 `trainset/*` 的值），重新執行第 3、4 步。
 6. 斷線時，所有欄位標為未知（不能保留舊值），`Connection = Disconnected`。
 7. （2026-12-28 追加）單機重新開始任務時，連線不會中斷，同一車型也不會再推送 `vehicle_designation`，唯一的跡象是 catalog 的 input 消失。所以 `Ready` 時每 5 秒查一次 catalog（`CatalogPollInterval`，唯讀），input 消失就當成換車：清除狀態並釋放控制。
 8. （2026-12-28 追加）`vehicle_designation` 有時帶車號（`EN76-022`、`EP08-001`），先比對完整的值，再比對車型加分隔符號；都對不上才看前綴。
 9. （2026-12-28 追加，使用者要求修正）遊戲的 AI 駕駛開著時不理會 MQTT 寫入；只要有用戶端在這時寫入，catalog 裡所有 input 的 `CurrentValue` 就變成空字串，遊戲不再接受任何輸入，關掉 AI 也不恢復，直到有新的用戶端連上（實測 INT6，`rec-20261228-214853`、`rec-20261228-224040`）。處理方式：
    - `trainset/is_bot_driving` 從 1 變 0 時立刻查 catalog。input 全部是空的，就用另一個 Client ID（加上 `-attach`）開一條 300 ms 的連線，不訂閱也不發布，然後再查一次；沒有恢復就每 2 秒（`CatalogRetryInterval`）重試。AI 駕駛中或 AI 狀態未知時不開。
    - AI 移動過手柄，所以 AI 關掉時和 input 恢復時，都忘掉庫自己寫過的值，起步程序和緩解追蹤重新開始，目前的需求和鎖定的 EB（包括 `RecoveryFailed`）再寫一次。
-   - AI 接手時清掉之前的需求，不寫入任何東西，控制權保留：舊的牽引不能在 AI 關掉後自己回來。
+   - AI 接手時清掉之前的需求（牽引、制動、調速器目標）和進行中的緩解，不寫入任何東西，控制權保留：舊的牽引不能在 AI 關掉後自己回來，AI 加上的制動也不能被先前的緩解放掉。
+   - （2027-01-02 code review 後追加）AI 駕駛中閉迴路不計算也不寫入；按住的調速器設定鍵在 AI 關掉後才放開。重寫 EB 不改變 EB 狀態，`RecoveryFailed` 會保留。
 
 Input 的目前值只能靠查 catalog 取得。v1 只在第 3、4、7、9 步查，加上庫自己寫入後記住的值。
 
@@ -328,7 +329,7 @@ Input 的目前值只能靠查 catalog 取得。v1 只在第 3、4、7、9 步�
 ### 5.6 執行緒
 
 - MQTTnet 在背景執行緒收訊息。庫在內部更新後，用原子替換的方式發佈新的不可變 `TrainState`。
-- 事件在背景執行緒觸發。Godot 這類使用端要自己切回主執行緒（例如用 `CallDeferred`），或在 `_Process` 裡輪詢 `client.Current`。
+- 事件在背景執行緒觸發，依快照的先後一個一個觸發（2027-01-02）。Godot 這類使用端要自己切回主執行緒（例如用 `CallDeferred`），或在 `_Process` 裡輪詢 `client.Current`。
 - 制動閉迴路在庫內部的計時器上執行，週期由實作決定，約 10 Hz。
 
 ### 5.7 安全行為
